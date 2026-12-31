@@ -1,0 +1,119 @@
+import { Announcements } from "./Extras";
+import { roster } from "./Students";
+import { useState } from "react";
+import { Grid, EditorForm, Confirm, Detail, Flag, Choices } from "@/features/admin/shared";
+import "@/features/admin/admin.css";
+import { taskView } from "./records";
+import { statusOf } from "./SubmissionFlow";
+
+const ARCHIVED = "Lưu trữ", STATUS = ["Đang mở", "Nháp", "Đã kết thúc", ARCHIVED], TERMS = ["Spring", "Summer", "Fall"];
+const base = { desc: "", semester: "Summer", year: "2026", department: "Software Engineering", max: 30, start: "2026-05-11", end: "2026-08-30", status: "Đang mở", created: "" };
+const schema = [["name", "Tên lớp"], ["code", "Mã lớp"], ["desc", "Mô tả", "area", 0, 0, true], ["semester", "Học kỳ", TERMS], ["year", "Năm học"], ["department", "Khoa"], ["max", "Sĩ số tối đa", "number", 1, 500], ["enrollCode", "Mã ghi danh"], ["status", "Trạng thái", STATUS]];
+
+export default function Classes({ data, update, classes, setClasses, notify, can, account }) {
+  const [sel, setSel] = useState(""), [tab, setTab] = useState(0), [form, setForm] = useState<any>(null), [ask, setAsk] = useState("");
+  const meta = data.classMeta || {};
+  const groupsOf = (code) => data.groups.filter((id) => (data.groupMeta?.[id]?.classCode || "SE1845") === code);
+  const tasksOf = (code) => data.assignments.filter((t) => [undefined, "", "Tất cả lớp", code].includes(data.meta?.[t]?.classCode));
+  const rows = classes.map(([code, name], i) => ({ ...base, enrollCode: code + "-JOIN", ...meta[code], code, name, i, students: roster(data, classes).filter((e) => e.code === code && e.status === "Đang học").length, groups: groupsOf(code).length, tasks: tasksOf(code).length }));
+  const item = rows.find((r) => r.code === sel);
+
+  function save({ i, students, groups, tasks, code, name, ...rest }) {
+    const c = code.trim().toUpperCase(), next = { ...meta };
+    if (i !== undefined) delete next[classes[i][0]];
+    next[c] = { ...rest, enrollCode: rest.enrollCode.trim(), created: rest.created || new Date().toISOString().slice(0, 10) };
+    const row = [c, name.trim()];
+    setClasses(i === undefined ? [...classes, row] : classes.map((x, j) => (j === i ? row : x)));
+    update({ notices: data.notices?.map((n) => (n.code === classes[i]?.[0] ? { ...n, code: c } : n)), classMeta: next, enrollments: i === undefined ? data.enrollments : roster(data, classes).map((e) => (e.code === classes[i][0] ? { ...e, code: c } : e)) });
+    setForm(null);
+    if (sel) setSel(c);
+    notify("Đã lưu lớp học");
+  }
+  function validate(v) {
+    const others = rows.filter((r) => r.i !== v.i);
+    if (others.some((r) => r.code.toUpperCase() === v.code.trim().toUpperCase())) return "Mã lớp đã tồn tại.";
+    if (others.some((r) => r.enrollCode === v.enrollCode.trim())) return "Mã ghi danh đã được dùng.";
+    if (!v.start || !v.end || v.end <= v.start) return "Ngày kết thúc phải sau ngày bắt đầu.";
+    if (!Number.isInteger(+v.max) || +v.max < Math.max(1, v.students || 0)) return "Sĩ số tối đa phải là số nguyên, không nhỏ hơn số sinh viên hiện có.";
+    return "";
+  }
+  function setStatus(status) {
+    update({ classMeta: { ...meta, [item.code]: { ...meta[item.code], status } } });
+    setAsk("");
+    notify("Đã cập nhật trạng thái lớp");
+  }
+  function remove() {
+    const next = { ...meta };
+    delete next[item.code];
+    setClasses(classes.filter((_, j) => j !== item.i));
+    update({ enrollments: roster(data, classes).filter((e) => e.code !== item.code), classMeta: next, class: data.class === item.i ? 0 : data.class > item.i ? data.class - 1 : data.class });
+    setAsk("");
+    setSel("");
+    notify("Đã xóa lớp học");
+  }
+  const lines = (list) => (list.length ? <div className="box">{list.map((x) => <p key={x}>{x}</p>)}</div> : <p>Lớp này chưa có dữ liệu.</p>);
+  const content = () => {
+    if (tab === 0) return <Detail rows={[["Mô tả", item.desc], ["Giảng viên", account.name], ["Học kỳ", item.semester + " " + item.year], ["Khoa", item.department], ["Sĩ số", item.students + "/" + item.max], ["Thời gian", item.start + " đến " + item.end], ["Mã ghi danh", item.enrollCode], ["Ngày tạo", item.created]]} />;
+    if (tab === 5) return <Announcements data={data} update={update} code={item.code} canEdit={can("class", 1)} groups={groupsOf(item.code)} />;
+    if (tab === 1) return lines(roster(data, classes).filter((e) => e.code === item.code).map((e) => e.name + ": " + e.status));
+    if (tab === 2) return lines(groupsOf(item.code).map((id) => data.groupMeta?.[id]?.name || id));
+    if (tab === 3) return lines(tasksOf(item.code));
+    return lines(data.units.filter((u) => groupsOf(item.code).includes(u.gid) && u.record.snapshots?.length).map((u) => u.gid + ": " + statusOf(taskView(u.record, u.record.snapshots.at(-1).task))));
+  };
+
+  return (
+    <div className="ad ad-grid">
+      {item ? (
+        <>
+          <div className="row flex-wrap">
+            <button onClick={() => setSel("")}>Quay lại danh sách</button>
+            {can("class", 3) && (
+              <>
+                <button className="primary" onClick={() => setForm(item)}>Chỉnh sửa</button>
+                {item.status === ARCHIVED ? <button onClick={() => setStatus("Đang mở")}>Mở lại</button> : <button onClick={() => setAsk("archive")}>Lưu trữ</button>}
+                {item.i > 0 && !item.groups && <button className="danger" onClick={() => setAsk("delete")}>Xóa lớp</button>}
+              </>
+            )}
+          </div>
+          <h1>{item.name} ({item.code})</h1>
+          <Flag value={item.status} />
+          {item.i === 0 && <p>Lớp đang giữ bài nộp và điểm nên chỉ có thể lưu trữ, không xóa.</p>}
+          <Choices items={["Tổng quan", "Sinh viên", "Nhóm", "Bài tập", "Bài nộp", "Thông báo"]} value={tab} set={setTab} />
+          {content()}
+        </>
+      ) : (
+        <>
+          <div className="row justify-between">
+            <h1>Lớp học</h1>
+            {can("class", 1) && <button className="primary" onClick={() => setForm({ ...base, name: "", code: "", enrollCode: "" })}>Tạo lớp học</button>}
+          </div>
+          <Grid
+            rows={rows}
+            heads="Mã lớp|Tên lớp|Học kỳ|Sinh viên|Nhóm|Bài tập|Trạng thái"
+            search={(r) => r.code + " " + r.name}
+            filters={{ semester: ["Học kỳ", TERMS], status: ["Trạng thái", STATUS] }}
+            sort={{ code: "Mã lớp", name: "Tên lớp" }}
+            cells={(r) => [r.code, r.name, r.semester + " " + r.year, r.students, r.groups, r.tasks, <Flag value={r.status} />]}
+            open={(r) => { setTab(0); setSel(r.code); }}
+          />
+        </>
+      )}
+      {form && (
+        <EditorForm title={form.i === undefined ? "Tạo lớp học" : "Chỉnh sửa lớp học"} initial={form} schema={schema} validate={validate} close={() => setForm(null)} save={save}>
+          {(v, set) => (
+            <div className="row flex-wrap">
+              {[["start", "Ngày bắt đầu"], ["end", "Ngày kết thúc"]].map(([k, label]) => (
+                <label key={k}>{label}<input type="date" value={v[k]} onChange={(e) => set({ ...v, [k]: e.target.value })} /></label>
+              ))}
+            </div>
+          )}
+        </EditorForm>
+      )}
+      {ask && (
+        <Confirm title={ask === "delete" ? "Xóa lớp học" : "Lưu trữ lớp học"} close={() => setAsk("")} ok={() => (ask === "delete" ? remove() : setStatus(ARCHIVED))}>
+          {ask === "delete" ? "Xóa vĩnh viễn lớp " + item.code + "?" : "Lưu trữ lớp " + item.code + "? Dữ liệu được giữ nguyên."}
+        </Confirm>
+      )}
+    </div>
+  );
+}

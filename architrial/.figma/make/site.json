@@ -1,0 +1,10 @@
+{
+  "description": "A platform for students to design and simulate software architectures, analyze performance, compare solutions, and submit work for instructor feedback and evaluation.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

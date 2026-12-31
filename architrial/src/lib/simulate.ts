@@ -1,0 +1,15 @@
+// Deterministic queueing approximation for the prototype, not a real load test.
+export function simulate(graph: any, rate: number) {
+  const { nodes, edges } = graph;
+  const flow = new Map<any, number>(nodes.map((n) => [n.id, edges.some((e) => e.b === n.id) ? 0 : 1]));
+  for (let pass = 0; pass < nodes.length; pass++)
+    for (const n of nodes) {
+      const inbound = edges.filter((e) => e.b === n.id);
+      if (inbound.length) flow.set(n.id, Math.min(1, inbound.reduce((s, e) => s + (flow.get(e.a) || 0) * (e.w ?? 100) / 100, 0)));
+    }
+  const load = nodes.map((n) => ({ n, f: flow.get(n.id)!, u: (rate * flow.get(n.id)!) / Math.max(1, n.cap * (n.replicas || n.count || 1)) }));
+  const worst = load.reduce((a, b) => (b.u > a.u ? b : a), load[0]);
+  const avg = Math.round(load.reduce((s, x) => s + (x.f * (x.n.time || 2)) / (1 - Math.min(x.u, 0.95)), 0));
+  const completion = +(Math.min(1, 1 / Math.max(worst?.u || 0, 1e-6)) * 100).toFixed(1);
+  return { avg, p95: Math.round(avg * 1.9), p99: Math.round(avg * 2.8), tput: Math.round((rate * completion) / 100), completion, queue: Math.round(Math.max(0, rate * ((worst?.u || 0) - 0.7))), cpu: Math.min(100, Math.round((worst?.u || 0) * 100)), ram: Math.min(100, Math.round(30 + (worst?.u || 0) * 50)), bottleneck: worst?.n.name || "—" };
+}
