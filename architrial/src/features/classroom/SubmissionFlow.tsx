@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Modal } from "@/components/ui";
-import { Flag } from "@/features/admin/shared";
+import { Flag } from "@/components/DataGrid";
 
 const REVISE = "Cần chỉnh sửa", WAIT = "Đang chờ";
 
@@ -8,20 +8,24 @@ export function policyOf(data) {
   const m = data.meta?.[data.task] || {};
   const max = Number(m.attempts || 3);
   const used = data.snapshots.filter((s) => s.task === data.task).length;
-  const late = new Date(m.due || "2026-06-24T23:59").getTime() + (Number(m.grace) || 0) * 3600000 < Date.now();
+  const unstartedDays = m.dueMode === "days" && !m.start;
+  const hasDue = !unstartedDays && !!m.due;
+  const late = hasDue && new Date(m.due).getTime() + (Number(m.grace) || 0) * 3600000 < Date.now();
   const block = ["Đã đóng", "Lưu trữ"].includes(m.status)
     ? "Bài tập đã đóng, không thể nộp."
-    : m.start && new Date(m.start) > new Date()
-      ? "Chưa đến thời gian bắt đầu."
-      : m.groups?.length && !m.groups.includes(data.myGroup)
-      ? "Bài tập không giao cho nhóm của bạn."
-      : m.resubmit === false && used && data.review?.status !== "Cần chỉnh sửa"
-      ? "Bài tập không cho nộp lại."
-      : used >= max
-      ? `Đã dùng hết ${max} lần nộp.`
-      : late && m.late === "Không cho phép"
-        ? "Đã quá hạn nộp và bài tập không nhận nộp muộn."
-        : "";
+    : unstartedDays
+      ? "Bài tập chưa được giảng viên bấm bắt đầu."
+      : m.start && new Date(m.start) > new Date()
+        ? "Chưa đến thời gian bắt đầu."
+        : m.groups?.length && !m.groups.includes(data.myGroup)
+          ? "Bài tập không giao cho nhóm của bạn."
+          : m.resubmit === false && used && data.review?.status !== "Cần chỉnh sửa"
+            ? "Bài tập không cho nộp lại."
+            : used >= max && data.review?.status !== "Cần chỉnh sửa"
+              ? `Đã dùng hết ${max} lần nộp.`
+              : late && m.late === "Không cho phép"
+                ? "Đã quá hạn nộp và bài tập không nhận nộp muộn."
+                : "";
   return { max, used, late, block };
 }
 

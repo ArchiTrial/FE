@@ -56,6 +56,7 @@ export type SimResult = {
   id: string;
   version: number;
   sheetName: string;
+  duration?: number;
   at: string;
   rate: number;
   seed: number;
@@ -90,13 +91,15 @@ export function isClientIndex(components: any[], k: number) {
   return components[k]?.category === "Máy khách";
 }
 
+// TODO(BE): Replace Erlang-C mock estimator with real discrete-event simulation service (FastAPI + SimPy).
 // Compute theoretical inbound request flow & Erlang-C style queueing estimate per node.
 export function estimateFlow(graph: EdGraph, rate: number, components: any[]) {
-  const { nodes, edges } = graph;
+  const safeRate = Number.isFinite(rate) ? Math.max(0, rate) : 0;
+  const { nodes = [], edges = [] } = graph || { nodes: [], edges: [] };
   const flow = new Map<number, number>();
   nodes.forEach((n) => {
     const hasIn = edges.some((e) => e.b === n.id);
-    flow.set(n.id, !hasIn && isClientIndex(components, n.k) ? rate : 0);
+    flow.set(n.id, !hasIn && isClientIndex(components, n.k) ? safeRate : 0);
   });
   for (let pass = 0; pass < Math.max(1, nodes.length); pass++) {
     for (const n of nodes) {
@@ -232,25 +235,30 @@ export function runDetailedSim(
   components: any[],
   options: { duration?: number; targetP95?: number; targetComp?: number; version?: number; sheetName?: string; seed?: number } = {},
 ): SimResult {
-  const duration = Math.max(10, Math.min(120, options.duration || 60));
-  const targetP95 = options.targetP95 || 320;
-  const targetComp = options.targetComp || 99;
-  const seed = options.seed || 2027;
-  const rand = seededRand(seed + Math.round(rate * 13) + graph.nodes.length * 7);
-  const est = estimateFlow(graph, rate, components);
+  // TODO(BE): Remove 120s demo cap and mock generator once FastAPI + SimPy async worker exists.
+  const safeRate = Number.isFinite(rate) ? Math.max(0, rate) : 0;
+  const rawDur = Number.isFinite(options.duration) ? Number(options.duration) : 60;
+  const duration = Math.max(10, Math.min(120, rawDur || 60));
+  const targetP95 = Number.isFinite(options.targetP95) ? Math.max(1, Number(options.targetP95)) : 320;
+  const targetComp = Number.isFinite(options.targetComp) ? Math.max(0, Math.min(100, Number(options.targetComp))) : 99;
+  const seed = Number.isFinite(options.seed) ? Math.floor(Number(options.seed)) || 2027 : 2027;
+  const rand = seededRand(seed + Math.round(safeRate * 13) + graph.nodes.length * 7);
+  const est = estimateFlow(graph, safeRate, components);
 
   const workNodes = graph.nodes.filter((n) => !isClientIndex(components, n.k));
-  const totalReq = Math.max(1, Math.round(rate * duration * 0.92));
+  const totalReq = Math.max(1, Math.round(safeRate * duration * 0.92));
 
   const nodeStats: SimNodeStat[] = workNodes.map((n) => {
     const info = est.get(n.id)!;
     const util = Math.min(100, info.utilPct);
     const over = Math.max(0, info.rho - 1);
+    const qCap = Math.max(0, Number.isFinite(n.queue) && n.queue > 0 ? n.queue : 100);
+    const svcTime = Math.max(1, Number.isFinite(n.time) && n.time > 0 ? n.time : 20);
     const avgWait = info.overloaded
-      ? Math.round(Math.max(120, (n.time || 20) * (6 + over * 18) + (rand() - 0.5) * 40))
+      ? Math.round(Math.max(120, svcTime * (6 + over * 18) + (rand() - 0.5) * 40))
       : info.waitMs;
-    const maxQueue = Math.round(Math.min(n.queue || 100, info.overloaded ? Math.max(40, (n.queue || 100) * 0.95) : info.rho * 18));
-    const avgQueue = +(info.overloaded ? maxQueue * (0.78 + rand() * 0.16) : maxQueue * (0.1 + rand() * 0.25)).toFixed(1);
+    const maxQueue = Math.max(0, Math.round(Math.min(qCap, info.overloaded ? Math.max(40, qCap * 0.95) : info.rho * 18)));
+    const avgQueue = Math.max(0, +(info.overloaded ? maxQueue * (0.78 + rand() * 0.16) : maxQueue * (0.1 + rand() * 0.25)).toFixed(1));
     const rejected = info.overloaded ? Math.round(totalReq * Math.min(0.45, over * 0.65 + 0.04)) : 0;
     return {
       id: n.id,
@@ -274,7 +282,7 @@ export function runDetailedSim(
   const completion = +((doneReq / totalReq) * 100).toFixed(1);
   const tput = +(doneReq / duration).toFixed(1);
 
-  const baseLat = workNodes.reduce((s, n) => s + (n.time || 2), 0);
+  const baseLat = workNodes.reduce((s, n) => s + Math.max(0, Number.isFinite(n.time) ? n.time : 2), 0);
   const sumWait = nodeStats.reduce((s, x) => s + x.avgWait, 0);
   const avg = Math.max(10, Math.round(baseLat + sumWait * 0.92));
   const p95 = Math.round(avg * (nodeStats[0]?.bottleneck ? 1.28 : 1.55));
@@ -313,8 +321,9 @@ export function runDetailedSim(
     id: "RUN-" + Date.now().toString(36).toUpperCase(),
     version: options.version || 1,
     sheetName: options.sheetName || "Sheet 1",
+    duration,
     at: new Date().toISOString(),
-    rate,
+    rate: safeRate,
     seed,
     p95,
     avg,
@@ -339,6 +348,7 @@ export function runDetailedSim(
 }
 
 export function findBreakingPoint(graph: EdGraph, components: any[], targetP95 = 320, targetComp = 99) {
+  if (!graph?.nodes?.some((n) => !isClientIndex(components, n.k))) return 0;
   let maxSafe = 0;
   for (let r = 20; r <= 1200; r += 20) {
     const res = runDetailedSim(graph, r, components, { targetP95, targetComp });

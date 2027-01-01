@@ -1,43 +1,29 @@
 import Inbox, { buildInbox } from "./features/classroom/Inbox";
 import { saveState } from "@/lib/api";
-import {
-  storageKey,
-  initialUsers,
-  initialSystem,
-  audit,
-  allowed,
-  now,
-  uid,
-} from "@/lib/model";
+import { storageKey, initialUsers, initialSystem, audit, allowed, now, uid } from "@/lib/model";
 import { lazy, Suspense } from "react";
 const Admin = lazy(() => import("./features/admin/Admin"));
 import { useState, useRef, useEffect } from "react";
 import {
   Bell,
   CircleHelp,
-  Settings,
   Moon,
   Sun,
   Search,
   ChevronRight,
   CloudCheck,
   CloudOff,
-  UserRound,
   ShieldAlert,
-  LogOut,
 } from "lucide-react";
 import { Logo, IconBtn, Modal, Badge } from "@/components/ui";
 import AccountPage, { AccountMenu } from "./features/account/AccountPage";
 import { seed } from "./features/classroom/Groups";
 import { simulate } from "@/lib/simulate";
-import CohortReview from "./features/classroom/Cohort";
+import CohortReview from "./features/instructor/Cohort";
 import SimRuns from "./features/classroom/SimRuns";
 import Analytics from "./features/classroom/Analytics";
 import Editor from "./features/editor/Editor";
-import Pages, {
-  classes as seedClasses,
-  assignment,
-} from "./features/classroom/Pages";
+import Pages, { classes as seedClasses, assignment } from "./features/classroom/Pages";
 import Public from "./features/public/Public";
 import {
   accountPages,
@@ -51,16 +37,8 @@ import {
   type Account,
 } from "@/lib/access";
 const readRoute = () =>
-  window.location.hash.replace(/^#\/?/, "") ||
-  location.pathname.replace(/^\//, "") ||
-  "landing";
-import {
-  gradingOf,
-  taskView,
-  writeTask,
-  recordOf,
-  unitsOf,
-} from "./features/classroom/records";
+  window.location.hash.replace(/^#\/?/, "") || location.pathname.replace(/^\//, "") || "landing";
+import { gradingOf, taskView, writeTask, recordOf, unitsOf } from "./features/classroom/records";
 const SHARED = [
   "assignments",
   "meta",
@@ -77,9 +55,7 @@ const SHARED = [
   "events",
 ];
 const swap = (value: any, from: string, to: string) =>
-  value === undefined
-    ? value
-    : JSON.parse(JSON.stringify(value), (_, x) => (x === from ? to : x));
+  value === undefined ? value : JSON.parse(JSON.stringify(value), (_, x) => (x === from ? to : x));
 // Shared data stores real names; each screen sees its own student as "@me".
 const viewOf = (d: any) => {
   const real = (v: any) => swap(v, "@me", demos[0].name),
@@ -117,9 +93,7 @@ const EMPTY = {
 };
 const subOf = (record: any) => ({
   ...EMPTY,
-  ...Object.fromEntries(
-    Object.entries(record || {}).filter(([k]) => SUB.includes(k)),
-  ),
+  ...Object.fromEntries(Object.entries(record || {}).filter(([k]) => SUB.includes(k))),
 });
 function academicData(name: string) {
   return {
@@ -142,10 +116,9 @@ export default function App({ initial }: any) {
     [filter, setFilter] = useState({}),
     [openedClass, setOpenedClass] = useState(""),
     [gradeOpened, setGradeOpened] = useState(false),
+    [taskDetail, setTaskDetail] = useState(""),
     [route, setRoute] = useState(readRoute),
-    [accounts, setAccounts] = useState<Account[]>(
-      () => stored?.accounts || initialUsers(),
-    ),
+    [accounts, setAccounts] = useState<Account[]>(() => stored?.accounts || initialUsers()),
     [activeId, setActiveId] = useState<string | null>(() =>
       sessionStorage.getItem("architrial.user"),
     ),
@@ -170,34 +143,17 @@ export default function App({ initial }: any) {
         [demos[0].id]: academicData(demos[0].name),
       },
     ),
-    [system, setSystem] = useState<any>(
-      () => stored?.system || initialSystem(),
-    ),
-    [assignedClasses, setClasses] = useState(
-      stored?.assignedClasses || seedClasses,
-    );
-  const log = (
-    actor,
-    action,
-    module,
-    target,
-    details = "",
-    result = "Thành công",
-  ) => {
+    [system, setSystem] = useState<any>(() => stored?.system || initialSystem()),
+    [assignedClasses, setClasses] = useState(stored?.assignedClasses || seedClasses);
+  const log = (actor, action, module, target, details = "", result = "Thành công") => {
     const entry = audit(actor, action, module, target, details, result);
     setSystem((prev) => ({ ...prev, logs: [entry, ...prev.logs] }));
   };
   const can = (id, action = 0) => allowed(system, role, id, action);
   const role = account?.role ?? -1,
-    links =
-      menus[role]?.filter(
-        ([id]) => can(id) && (id !== "create" || can(id, 1)),
-      ) || [],
+    links = menus[role]?.filter(([id]) => can(id) && (id !== "create" || can(id, 1))) || [],
     requested = resolvePage(route, role),
-    page =
-      can(requested) && (requested !== "create" || can(requested, 1))
-        ? requested
-        : "denied";
+    page = can(requested) && (requested !== "create" || can(requested, 1)) ? requested : "denied";
   const owner = role === 0 ? account!.id : demos[0].id,
     shared: any = Object.fromEntries(
       SHARED.filter((k) => records[demos[0].id]?.[k] !== undefined).map((k) => [
@@ -210,15 +166,15 @@ export default function App({ initial }: any) {
       ...swap(seed, "@me", demoName),
       ...swap(records[demos[0].id]?.groupMeta || {}, "@me", demoName),
     },
-    ownerOfClass = (code: string) =>
-      shared.classMeta?.[code]?.ownerId || demos[1].id,
+    ownerOfClass = (code: string) => shared.classMeta?.[code]?.ownerId || demos[1].id,
     classes =
       role === 1
         ? assignedClasses.filter(([c]) => ownerOfClass(c) === account!.id)
         : [
-            ...assignedClasses.filter(([c]) =>
-              seedClasses.some((s) => s[0] === c),
-            ),
+            // TODO(BE): Replace demo auto-enrollment with real class_enrollments lookup from API.
+            ...(activeId === demos[0].id
+              ? assignedClasses.filter(([c]) => seedClasses.some((s) => s[0] === c))
+              : []),
             ...(records[activeId!]?.joinedCodes || [])
               .map((code) => assignedClasses.find(([c]) => c === code))
               .filter(Boolean),
@@ -229,11 +185,7 @@ export default function App({ initial }: any) {
             const g = groupsNow[id];
             return (
               (g.classCode || "SE1845") ===
-                classes[
-                  records[owner].class < classes.length
-                    ? records[owner].class
-                    : 0
-                ]?.[0] &&
+                classes[records[owner].class < classes.length ? records[owner].class : 0]?.[0] &&
               g.status !== "Đã giải thể" &&
               g.members?.includes(account!.name)
             );
@@ -245,17 +197,10 @@ export default function App({ initial }: any) {
     isMyGroup = (gid: string) => myClassCodes.has(classOfGroup(gid)),
     isMyAssignment = (t: string, metaMap = shared.meta) => {
       const m = metaMap?.[t] || {};
-      if (m.classCode && m.classCode !== "Tất cả lớp")
-        return myClassCodes.has(m.classCode);
+      if (m.classCode && m.classCode !== "Tất cả lớp") return myClassCodes.has(m.classCode);
       return (m.ownerId || demos[1].id) === account?.id;
     },
-    rawUnits = unitsOf(
-      records,
-      rawGroups,
-      groupsNow,
-      accounts,
-      demoName,
-    ),
+    rawUnits = unitsOf(records, rawGroups, groupsNow, accounts, demoName),
     units =
       role === 1
         ? rawUnits.filter((u) =>
@@ -274,59 +219,59 @@ export default function App({ initial }: any) {
           : groupsNow[myGroup].members.includes(demoName)
             ? demos[0].id
             : "group:" + myGroup,
-    record: any =
-      role === 2 || (role === 1 && !unit) ? {} : recordOf(records, holder),
-    sentTasks: string[] = [
-      ...new Set<string>((record.snapshots || []).map((s) => s.task)),
-    ],
+    record: any = role === 2 || (role === 1 && !unit) ? {} : recordOf(records, holder),
+    sentTasks: string[] = [...new Set<string>((record.snapshots || []).map((s) => s.task))],
     grading: any = gradingOf(record),
     gradingPage = ["grade", "assistant"].includes(page),
     forStudent = () => {
       const mine = { ...records[owner], ...shared };
       if (mine.class >= classes.length) mine.class = 0;
+      const activeProj = mine.projects?.find((p) => p.id === mine.activeProject);
+      const currentClass =
+        (page === "editor" &&
+        activeProj?.classCode &&
+        classes.some(([c]) => c === activeProj.classCode)
+          ? activeProj.classCode
+          : undefined) || classes[mine.class]?.[0];
       const open = mine.assignments.filter((t) => {
         const m = mine.meta?.[t] || {};
-        const currentClass = classes[mine.class]?.[0];
-        const inClass =
-          m.classCode && m.classCode !== "Tất cả lớp"
+        const inClass = !currentClass
+          ? false
+          : m.classCode && m.classCode !== "Tất cả lớp"
             ? m.classCode === currentClass
-            : !!currentClass &&
-              (m.ownerId || demos[1].id) === ownerOfClass(currentClass);
-        return (
-          (!m.status || ["Đã công bố", "Đã đóng"].includes(m.status)) && inClass
-        );
+            : (m.ownerId || demos[1].id) === ownerOfClass(currentClass);
+        return (!m.status || ["Đã công bố", "Đã đóng"].includes(m.status)) && inClass;
       });
       if (
+        page === "editor" &&
+        activeProj?.task &&
+        (open.includes(activeProj.task) || sentTasks.includes(activeProj.task))
+      ) {
+        mine.task = activeProj.task;
+      } else if (
         !open.includes(mine.task) &&
         !(["submit", "grade"].includes(page) && sentTasks.includes(mine.task))
-      )
-        mine.task = open[0] || mine.task;
+      ) {
+        mine.task = open[0] || "";
+      }
       return { ...mine, open };
     },
     instructorView = () => {
       const base: any = { ...records[demos[0].id], ...shared };
       const ownGroups = (base.groups || []).filter(isMyGroup);
-      const ownAssignments = (base.assignments || []).filter((t) =>
-        isMyAssignment(t, base.meta),
-      );
+      const ownAssignments = (base.assignments || []).filter((t) => isMyAssignment(t, base.meta));
       const ownEnrollments = base.enrollments
         ? base.enrollments.filter((e) => myClassCodes.has(e.code))
         : account?.id === demos[1].id
           ? undefined
           : [];
-      const ownNotices = (base.notices || []).filter((n) =>
-        myClassCodes.has(n.code),
-      );
-      const ownTask = ownAssignments.includes(base.task)
-        ? base.task
-        : ownAssignments[0] || "";
+      const ownNotices = (base.notices || []).filter((n) => myClassCodes.has(n.code));
+      const ownTask = ownAssignments.includes(base.task) ? base.task : ownAssignments[0] || "";
       const scoped = gradingPage
         ? unit
           ? taskView(
               record,
-              sentTasks.includes(gradeTask)
-                ? gradeTask
-                : record.snapshots?.at(-1)?.task || ownTask,
+              sentTasks.includes(gradeTask) ? gradeTask : record.snapshots?.at(-1)?.task || ownTask,
             )
           : {
               snapshots: [],
@@ -342,9 +287,7 @@ export default function App({ initial }: any) {
             }
         : {
             history: units.flatMap((u) =>
-              Object.values<any>(gradingOf(u.record)).flatMap(
-                (g) => g.history || [],
-              ),
+              Object.values<any>(gradingOf(u.record)).flatMap((g) => g.history || []),
             ),
           };
       return {
@@ -385,20 +328,37 @@ export default function App({ initial }: any) {
                 : { ...records[demos[0].id], ...shared, allSnapshots: [] }),
             units,
             myGroup: role === 0 ? myGroup : gradingPage ? unit?.gid : undefined,
-            students: accounts.filter((a) => a.role === 0).map((a) => a.name),
+            students: accounts
+              .filter(
+                (a) =>
+                  a.role === 0 && (a.status || (a.active ? "Hoạt động" : "Tạm khóa")) !== "Đã xóa",
+              )
+              .map((a) => a.name),
           }),
     update = (patch) => {
       if (role === 2) return;
       if (patch.assignments) {
         const added = patch.assignments.find((t) => !data.assignments.includes(t));
         const removed = data.assignments.find((t) => !patch.assignments.includes(t));
-        const verb = patch.assignments.length > data.assignments.length ? "Tạo bài tập" : patch.assignments.length < data.assignments.length ? "Xóa bài tập" : "Sửa bài tập";
+        const verb =
+          patch.assignments.length > data.assignments.length
+            ? "Tạo bài tập"
+            : patch.assignments.length < data.assignments.length
+              ? "Xóa bài tập"
+              : "Sửa bài tập";
         log(account, verb, "task", added || removed || data.task || "—");
       } else if (patch.meta) {
         Object.entries<any>(patch.meta).forEach(([t, m]) => {
           const prev = data.meta?.[t];
           if (JSON.stringify(m) !== JSON.stringify(prev)) {
-            log(account, prev?.status !== m.status ? `Cập nhật trạng thái bài tập (${m.status})` : "Sửa bài tập", "task", t);
+            log(
+              account,
+              prev?.status !== m.status
+                ? `Cập nhật trạng thái bài tập (${m.status})`
+                : "Sửa bài tập",
+              "task",
+              t,
+            );
           }
         });
       } else if (patch.rubric || patch.scenario) {
@@ -406,38 +366,78 @@ export default function App({ initial }: any) {
       }
       if (patch.rubrics) {
         const prevLen = (data.rubrics || []).length;
-        const verb = patch.rubrics.length > prevLen ? "Tạo rubric" : patch.rubrics.length < prevLen ? "Xóa rubric" : "Cập nhật rubric";
+        const verb =
+          patch.rubrics.length > prevLen
+            ? "Tạo rubric"
+            : patch.rubrics.length < prevLen
+              ? "Xóa rubric"
+              : "Cập nhật rubric";
         log(account, verb, "grade", patch.rubrics.at(-1)?.name || "Rubric");
       }
       if (patch.groups) {
         const added = patch.groups.find((g) => !(data.groups || []).includes(g));
         const removed = (data.groups || []).find((g) => !patch.groups.includes(g));
-        log(account, added ? "Tạo nhóm" : removed ? "Xóa nhóm" : "Cập nhật nhóm", "groups", added || removed || "—");
+        log(
+          account,
+          added ? "Tạo nhóm" : removed ? "Xóa nhóm" : "Cập nhật nhóm",
+          "groups",
+          added || removed || "—",
+        );
       } else if (patch.groupMeta) {
         Object.entries<any>(patch.groupMeta).forEach(([gid, g]) => {
           if (JSON.stringify(g) !== JSON.stringify(data.groupMeta?.[gid]))
-            log(account, g.status === "Đã giải thể" ? "Giải thể nhóm" : "Cập nhật nhóm", "groups", gid);
+            log(
+              account,
+              g.status === "Đã giải thể" ? "Giải thể nhóm" : "Cập nhật nhóm",
+              "groups",
+              gid,
+            );
         });
       }
       if (patch.enrollments) {
         const prevLen = (data.enrollments || []).length;
-        const verb = patch.enrollments.length > prevLen ? "Thêm sinh viên lớp" : patch.enrollments.length < prevLen ? "Xóa sinh viên lớp" : "Cập nhật ghi danh";
+        const verb =
+          patch.enrollments.length > prevLen
+            ? "Thêm sinh viên lớp"
+            : patch.enrollments.length < prevLen
+              ? "Xóa sinh viên lớp"
+              : "Cập nhật ghi danh";
         log(account, verb, "class", `${patch.enrollments.length} ghi danh`);
       }
       if (patch.ranking) {
         const prevPub = !!data.ranking?.published;
         if (prevPub !== !!patch.ranking.published) {
-          log(account, patch.ranking.published ? "Công bố bảng xếp hạng" : "Ẩn bảng xếp hạng", "analytics", patch.ranking.task || "—");
-        } else if (patch.ranking.publishedSnapshot?.publishedAt !== data.ranking?.publishedSnapshot?.publishedAt) {
+          log(
+            account,
+            patch.ranking.published ? "Công bố bảng xếp hạng" : "Ẩn bảng xếp hạng",
+            "analytics",
+            patch.ranking.task || "—",
+          );
+        } else if (
+          patch.ranking.publishedSnapshot?.publishedAt !==
+          data.ranking?.publishedSnapshot?.publishedAt
+        ) {
           log(account, "Cập nhật bảng xếp hạng công bố", "analytics", patch.ranking.task || "—");
         }
       }
       if (patch.snapshots?.length > data.snapshots.length) {
-        log(account, data.snapshots.length ? "Nộp lại bài" : "Nộp bài", "submit", data.task || "—", patch.snapshots.at(-1)?.batchId || "");
+        log(
+          account,
+          data.snapshots.length ? "Nộp lại bài" : "Nộp bài",
+          "submit",
+          data.task || "—",
+          patch.snapshots.at(-1)?.batchId || "",
+        );
       }
       if (patch.published && JSON.stringify(patch.published) !== JSON.stringify(data.published)) {
         const gv = patch.gradeVersions?.[0];
-        log(account, gv?.reason && gv.reason !== "Công bố lần đầu" ? "Điều chỉnh điểm" : "Công bố điểm", "grade", `${unit?.name || data.myGroup || "—"} · ${data.task}`, gv ? `${gv.total}/100` : "");
+        log(
+          account,
+          gv?.reason && gv.reason !== "Công bố lần đầu" ? "Điều chỉnh điểm" : "Công bố điểm",
+          "grade",
+          `${unit?.name || data.myGroup || "—"} · ${data.task}`,
+          gv ? `${gv.total}/100` : "",
+        );
       } else if (patch.published === null && data.published) {
         log(account, "Thu hồi điểm", "grade", `${unit?.name || "—"} · ${data.task}`);
       } else if (patch.private && patch.private !== data.private) {
@@ -454,21 +454,15 @@ export default function App({ initial }: any) {
           stored.assignments = [...new Set([...foreign, ...stored.assignments])];
         }
         if (stored.groups) {
-          const foreign = (rawBase.groups || []).filter(
-            (gid) => !isMyGroup(gid),
-          );
+          const foreign = (rawBase.groups || []).filter((gid) => !isMyGroup(gid));
           stored.groups = [...new Set([...foreign, ...stored.groups])];
         }
         if (stored.enrollments) {
-          const foreign = (rawBase.enrollments || []).filter(
-            (e) => !myClassCodes.has(e.code),
-          );
+          const foreign = (rawBase.enrollments || []).filter((e) => !myClassCodes.has(e.code));
           stored.enrollments = [...foreign, ...stored.enrollments];
         }
         if (stored.notices) {
-          const foreign = (rawBase.notices || []).filter(
-            (n) => !myClassCodes.has(n.code),
-          );
+          const foreign = (rawBase.notices || []).filter((n) => !myClassCodes.has(n.code));
           stored.notices = [...foreign, ...stored.notices];
         }
       }
@@ -477,16 +471,12 @@ export default function App({ initial }: any) {
       const events: any[] = [],
         add = (dest, label) => events.push({ dest, label, at: Date.now() });
       Object.entries<any>(patch.groupMeta || {}).forEach(([id, g]) => {
-        const was = !!(
-            data.groupMeta?.[id]?.members ?? seed[id]?.members
-          )?.includes("@me"),
+        const was = !!(data.groupMeta?.[id]?.members ?? seed[id]?.members)?.includes("@me"),
           is = !!g.members?.includes("@me");
         if (g.members && was !== is)
           add(
             "groups",
-            (is
-              ? "Bạn được thêm vào nhóm "
-              : "Bạn đã rời hoặc bị xóa khỏi nhóm ") + id,
+            (is ? "Bạn được thêm vào nhóm " : "Bạn đã rời hoặc bị xóa khỏi nhóm ") + id,
           );
       });
       Object.entries<any>(patch.meta || {}).forEach(([t, m]) => {
@@ -503,20 +493,12 @@ export default function App({ initial }: any) {
       if (role === 1 && holder === demos[0].id)
         Object.entries<any>(patch.grading || {}).forEach(([t, g]) => {
           const old = data.grading?.[t]?.published;
-          if (
-            old &&
-            g.published &&
-            JSON.stringify(old) !== JSON.stringify(g.published)
-          )
+          if (old && g.published && JSON.stringify(old) !== JSON.stringify(g.published))
             add("grade", "Điểm hoặc nhận xét được cập nhật: " + t);
         });
-      if (events.length)
-        stored.events = [...events, ...(data.events || [])].slice(0, 30);
+      if (events.length) stored.events = [...events, ...(data.events || [])].slice(0, 30);
       if (stored.snapshots?.length > data.snapshots.length)
-        stored.snapshots = [
-          ...data.snapshots,
-          { ...stored.snapshots.at(-1), by: account!.name },
-        ];
+        stored.snapshots = [...data.snapshots, { ...stored.snapshots.at(-1), by: account!.name }];
       setRecords((prev) => {
         const next = { ...prev };
         const scoped: any = {};
@@ -580,13 +562,22 @@ export default function App({ initial }: any) {
           ["v" + (version + 1)]: graph,
           versionMeta: {
             ...data.versionMeta,
-            [version]: { author: account?.name, at: new Date().toISOString() },
+            [version]: {
+              author: account?.name,
+              at: new Date().toISOString(),
+              ...(nextSheets ? { sheets: nextSheets } : {}),
+            },
           },
           ...(data.projects
             ? {
                 projects: data.projects.map((p) =>
                   p.id === data.activeProject
-                    ? { ...p, name: title, updated: now(), ...(nextSheets ? { sheets: nextSheets } : {}) }
+                    ? {
+                        ...p,
+                        name: title,
+                        updated: now(),
+                        ...(nextSheets ? { sheets: nextSheets } : {}),
+                      }
                     : p,
                 ),
               }
@@ -639,10 +630,7 @@ export default function App({ initial }: any) {
             ...prev,
             [user.id]: academicData(user.name),
           }));
-        rename(
-          saved?.versions.at(-1)?.replace(/ v\d+$/, "") ||
-            "Three-Tier Architecture",
-        );
+        rename(saved?.versions.at(-1)?.replace(/ v\d+$/, "") || "Three-Tier Architecture");
         V(true);
       }
       const login = now(),
@@ -690,15 +678,14 @@ export default function App({ initial }: any) {
       if (account) {
         log(account, "Đăng xuất", "users", account.id);
         setAccounts((prev) =>
-          prev.map((a) =>
-            a.id === activeId ? { ...a, session: undefined } : a,
-          ),
+          prev.map((a) => (a.id === activeId ? { ...a, session: undefined } : a)),
         );
       }
       sessionStorage.removeItem("architrial.user");
       sessionStorage.removeItem("architrial.session");
       setOpenedClass("");
       setGradeOpened(false);
+      setTaskDetail("");
       setActiveId(null);
       N("");
       navigate("login");
@@ -709,12 +696,11 @@ export default function App({ initial }: any) {
     ) => {
       if (!account) return;
       log(account, label, "users", account.id);
-      if (patch.name && role === 0)
-        update({ members: [patch.name, ...data.members.slice(1)] });
-      if (
-        patch.email &&
-        localStorage.getItem("architrial.demo.email") === account.email
-      )
+      if (patch.name) {
+        if (role === 0) update({ members: [patch.name, ...data.members.slice(1)] });
+        onUserSync([{ ...account, ...patch }], accounts);
+      }
+      if (patch.email && localStorage.getItem("architrial.demo.email") === account.email)
         localStorage.setItem("architrial.demo.email", patch.email);
       setAccounts((prev) =>
         prev.map((a) =>
@@ -736,8 +722,7 @@ export default function App({ initial }: any) {
     setPrefs = (patch: Preferences, label: string) =>
       changeAccount({ prefs: { ...prefs, ...patch } }, label),
     theme = () => {
-      if (account)
-        setPrefs({ theme: dark ? "light" : "dark" }, "Đổi giao diện");
+      if (account) setPrefs({ theme: dark ? "light" : "dark" }, "Đổi giao diện");
       else {
         document.documentElement.classList.toggle("dark", !dark);
         D(!dark);
@@ -745,9 +730,7 @@ export default function App({ initial }: any) {
     };
   useEffect(() => {
     saveState({ accounts, records, system, assignedClasses }).catch(() =>
-      notify(
-        "Không lưu được dữ liệu. Kiểm tra kết nối hoặc dung lượng trình duyệt.",
-      ),
+      notify("Không lưu được dữ liệu. Kiểm tra kết nối hoặc dung lượng trình duyệt."),
     );
   }, [accounts, records, system, assignedClasses]);
   useEffect(() => {
@@ -780,8 +763,7 @@ export default function App({ initial }: any) {
     if (!account) return;
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const sync = () => {
-      const on =
-        prefs.theme === "system" ? media.matches : prefs.theme === "dark";
+      const on = prefs.theme === "system" ? media.matches : prefs.theme === "dark";
       document.documentElement.classList.toggle("dark", on);
       D(on);
     };
@@ -812,9 +794,7 @@ export default function App({ initial }: any) {
             ],
             ...system.reports
               .filter(
-                (r) =>
-                  !r.archived &&
-                  ["Mới mở", "Đang điều tra", "Đang xử lý"].includes(r.status),
+                (r) => !r.archived && ["Mới mở", "Đang điều tra", "Đang xử lý"].includes(r.status),
               )
               .slice(0, 3)
               .map((r) => ["reports", "reports", r.id + " · " + r.title]),
@@ -825,18 +805,14 @@ export default function App({ initial }: any) {
             ...(submitted.length
               ? [["submissions", "submit", `${submitted[0].name} · Xem bài nộp`]]
               : []),
-            ...(data.task
-              ? [["tasks", "task", "Bài tập đã công bố · " + data.task]]
-              : []),
+            ...(data.task ? [["tasks", "task", "Bài tập đã công bố · " + data.task]] : []),
           ]
         : [
             ["system", "run", "Đã có kết quả mẫu · RUN-2026-00124"],
             ...(data.allSnapshots?.length
               ? [["submissions", "submit", "Nhóm A01 đã nộp bài"]]
               : []),
-            ...(Object.values<any>(data.grading || {}).some(
-              (g) => g.published || g.private,
-            )
+            ...(Object.values<any>(data.grading || {}).some((g) => g.published || g.private)
               ? [["grades", "grade", "Có điểm hoặc phản hồi mới"]]
               : []),
           ]
@@ -846,16 +822,14 @@ export default function App({ initial }: any) {
       gone: [],
     },
     inbox = account
-      ? buildInbox(notifications, data, role, prefs, can).filter(
+      ? buildInbox(notifications, data, role, prefs, can, classes).filter(
           (n) => !noteState.gone.includes(n.id),
         )
       : [];
   const editor = page === "editor",
     brief = data.meta?.[data.task] || {},
     personal = Object.hasOwn(accountPages, page),
-    current = personal
-      ? accountPages[page]
-      : links.find((x) => x[0] === page)?.[1],
+    current = personal ? accountPages[page] : links.find((x) => x[0] === page)?.[1],
     cls = classes[data.class] || classes[0] || ["", "Chưa có lớp"],
     props = {
       page,
@@ -876,16 +850,45 @@ export default function App({ initial }: any) {
       setOpenedClass,
       gradeOpened,
       setGradeOpened,
+      taskDetail,
+      setTaskDetail,
+      submitFilter: filter,
+      setSubmitFilter: setFilter,
+      onRenameClassCode: (oldCode: string, newCode: string) => {
+        setRecords((prev) => {
+          const next = { ...prev };
+          Object.keys(next).forEach((k) => {
+            if (next[k]?.joinedCodes?.includes(oldCode)) {
+              next[k] = {
+                ...next[k],
+                joinedCodes: next[k].joinedCodes.map((c) => (c === oldCode ? newCode : c)),
+              };
+            }
+          });
+          return next;
+        });
+      },
+      onRenameTask: (oldName: string, newName: string) => {
+        setRecords((prev) => {
+          const next = { ...prev };
+          Object.keys(next).forEach((k) => {
+            if (next[k]?.projects?.some((p) => p.task === oldName)) {
+              next[k] = {
+                ...next[k],
+                projects: next[k].projects.map((p) =>
+                  p.task === oldName ? { ...p, task: newName } : p,
+                ),
+              };
+            }
+          });
+          return next;
+        });
+      },
       all: assignedClasses,
       setClasses: (next) => {
         const merged =
           role === 1
-            ? [
-                ...assignedClasses.filter(
-                  ([c]) => ownerOfClass(c) !== account!.id,
-                ),
-                ...next,
-              ]
+            ? [...assignedClasses.filter(([c]) => ownerOfClass(c) !== account!.id), ...next]
             : next;
         const added = next.find(([c]) => !classes.some(([x]) => x === c));
         const removed = classes.find(([c]) => !next.some(([x]) => x === c));
@@ -908,15 +911,11 @@ export default function App({ initial }: any) {
       aiTemplates: system.templates || [],
       aiConfig: system.ai,
       components: system.catalog,
-      types: system.catalog
-        .filter((c) => c.enabled && !c.archived)
-        .map((c) => c.name),
+      types: system.catalog.filter((c) => c.enabled && !c.archived).map((c) => c.name),
       aiEnabled:
         system.ai.enabled &&
         system.ai.suggestions &&
-        system.providers.some(
-          (p) => p.id === system.primary && p.enabled && p.configured,
-        ),
+        system.providers.some((p) => p.id === system.primary && p.enabled && p.configured),
       trackAI: () => {
         const p = system.providers.find((x) => x.id === system.primary);
         if (!p) return;
@@ -939,9 +938,7 @@ export default function App({ initial }: any) {
       Q("");
     };
   const projectName =
-    role === 0
-      ? data.projects?.find((p) => p.id === data.activeProject)?.name
-      : undefined;
+    role === 0 ? data.projects?.find((p) => p.id === data.activeProject)?.name : undefined;
   useEffect(() => {
     if (projectName) {
       rename(projectName);
@@ -950,11 +947,7 @@ export default function App({ initial }: any) {
   }, [activeId, data?.activeProject, projectName]);
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
-      if (
-        current &&
-        (event.ctrlKey || event.metaKey) &&
-        event.key.toLowerCase() === "k"
-      ) {
+      if (current && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         M("Tìm kiếm");
       }
@@ -972,15 +965,10 @@ export default function App({ initial }: any) {
             <h1>Truy cập bị từ chối</h1>
             <p>
               {account
-                ? "Tài khoản " +
-                  roles[role] +
-                  " không có quyền truy cập trang này."
+                ? "Tài khoản " + roles[role] + " không có quyền truy cập trang này."
                 : "Bạn cần đăng nhập bằng tài khoản có quyền truy cập."}
             </p>
-            <button
-              className="primary"
-              onClick={() => go(account ? "home" : "login")}
-            >
+            <button className="primary" onClick={() => go(account ? "home" : "login")}>
               {account ? "Về trang tổng quan" : "Đăng nhập"}
             </button>
             <button onClick={() => go("landing")}>Trang chủ</button>
@@ -1030,7 +1018,11 @@ export default function App({ initial }: any) {
     );
   };
   const brandLogo = system.settings.logo || system.settings.platform || "ArchiTrial";
-  const onUserSync = (updated: Account[], oldAccounts: Account[], transferMap?: Record<string, string>) => {
+  const onUserSync = (
+    updated: Account[],
+    oldAccounts: Account[],
+    transferMap?: Record<string, string>,
+  ) => {
     const nameChanges = new Map<string, string>();
     updated.forEach((u) => {
       const old = oldAccounts.find((x) => x.id === u.id);
@@ -1048,7 +1040,11 @@ export default function App({ initial }: any) {
           const ownerId = cur.ownerId || demos[1].id;
           if (transferMap?.[ownerId]) {
             const target = accounts.find((a) => a.id === transferMap[ownerId]);
-            cm[code] = { ...cur, ownerId: transferMap[ownerId], ownerName: target?.name || cur.ownerName };
+            cm[code] = {
+              ...cur,
+              ownerId: transferMap[ownerId],
+              ownerName: target?.name || cur.ownerName,
+            };
           } else {
             const hit = updated.find((u) => u.id === ownerId);
             if (hit && cur.ownerName !== hit.name) cm[code] = { ...cur, ownerName: hit.name };
@@ -1067,7 +1063,8 @@ export default function App({ initial }: any) {
       if (nameChanges.size) {
         const renameVal = (s: string) => nameChanges.get(s) || s;
         if (base.members) nextBase.members = base.members.map(renameVal);
-        if (base.enrollments) nextBase.enrollments = base.enrollments.map((e) => ({ ...e, name: renameVal(e.name) }));
+        if (base.enrollments)
+          nextBase.enrollments = base.enrollments.map((e) => ({ ...e, name: renameVal(e.name) }));
         if (base.groupMeta) {
           const gm = { ...base.groupMeta };
           Object.keys(gm).forEach((gid) => {
@@ -1093,10 +1090,14 @@ export default function App({ initial }: any) {
           <h1>Hệ thống đang bảo trì</h1>
           <p>{system.settings.message || "Hệ thống tạm dừng để bảo trì."}</p>
           {system.settings.schedule && (
-            <small className="muted">Lịch dự kiến: {new Date(system.settings.schedule).toLocaleString("vi-VN")}</small>
+            <small className="muted">
+              Lịch dự kiến: {new Date(system.settings.schedule).toLocaleString("vi-VN")}
+            </small>
           )}
           <div className="row">
-            <button className="primary" onClick={logout}>Đăng xuất</button>
+            <button className="primary" onClick={logout}>
+              Đăng xuất
+            </button>
           </div>
         </div>
       </main>
@@ -1105,22 +1106,14 @@ export default function App({ initial }: any) {
   return (
     <>
       <header className="top row">
-        <button
-          className="flat"
-          style={{ color: "var(--text)" }}
-          onClick={() => go("landing")}
-        >
+        <button className="flat" style={{ color: "var(--text)" }} onClick={() => go("landing")}>
           <Logo label={brandLogo} />
         </button>
         <span className="sep" />
         <button
           className="flat"
           onClick={() =>
-            personal || role === 2
-              ? go("home")
-              : editor
-                ? go("group")
-                : M("Chọn lớp học")
+            personal || role === 2 ? go("home") : editor ? go("group") : M("Chọn lớp học")
           }
         >
           {personal
@@ -1137,11 +1130,7 @@ export default function App({ initial }: any) {
           <>
             <Badge tone="brand">v{version}</Badge>
             <span className="saved row muted text-xs">
-              {saved ? (
-                <CloudCheck className="green" />
-              ) : (
-                <CloudOff className="amber" />
-              )}
+              {saved ? <CloudCheck className="green" /> : <CloudOff className="amber" />}
               {saved ? "Đã lưu" : "Chưa lưu"}
             </span>
           </>
@@ -1159,15 +1148,8 @@ export default function App({ initial }: any) {
         <IconBtn
           icon={Bell}
           label="Thông báo"
-          className={
-            inbox.some((n) => !noteState.read.includes(n.id))
-              ? "icon bell"
-              : "icon"
-          }
-          data-count={Math.min(
-            99,
-            inbox.filter((n) => !noteState.read.includes(n.id)).length,
-          )}
+          className={inbox.some((n) => !noteState.read.includes(n.id)) ? "icon bell" : "icon"}
+          data-count={Math.min(99, inbox.filter((n) => !noteState.read.includes(n.id)).length)}
           onClick={() => M("Thông báo")}
         />
         <IconBtn
@@ -1179,10 +1161,7 @@ export default function App({ initial }: any) {
         <AccountMenu account={account!} go={go} logout={logout} />
       </header>
       <div className="shell">
-        <nav
-          aria-label="Điều hướng chính"
-          className={"rail " + (editor ? "slim" : "")}
-        >
+        <nav aria-label="Điều hướng chính" className={"rail " + (editor ? "slim" : "")}>
           {links
             .filter(
               ([id]) =>
@@ -1190,23 +1169,22 @@ export default function App({ initial }: any) {
                 !(role === 1 && id === "create"),
             )
             .map(([id, label, I], i) => (
-            <div key={id} className="contents">
-              {id === "editor" && <hr />}
-              {action(
-                I,
-                label,
-                () => {
-                  if (id === "grade") setGradeOpened(false);
-                  go(id);
-                },
-                id === page,
-              )}
-            </div>
-          ))}
+              <div key={id} className="contents">
+                {id === "editor" && <hr />}
+                {action(
+                  I,
+                  label,
+                  () => {
+                    if (id === "grade") setGradeOpened(false);
+                    if (id === "task") setTaskDetail("");
+                    go(id);
+                  },
+                  id === page,
+                )}
+              </div>
+            ))}
           <div className="grow" />
-          {action(CircleHelp, "Trợ giúp và tài liệu", () =>
-            M("Trợ giúp và tài liệu"),
-          )}
+          {action(CircleHelp, "Trợ giúp và tài liệu", () => M("Trợ giúp và tài liệu"))}
         </nav>
         <main
           className="workspace"
@@ -1217,11 +1195,15 @@ export default function App({ initial }: any) {
             }
           }}
         >
-          {role !== 2 && system.settings.schedule && new Date(system.settings.schedule) > new Date() && (
-            <div className="notice amber mx-6 mt-4" role="status">
-              Thông báo bảo trì sắp tới ({new Date(system.settings.schedule).toLocaleString("vi-VN")}): {system.settings.message || "Hệ thống sẽ tạm ngừng trong thời gian bảo trì."}
-            </div>
-          )}
+          {role !== 2 &&
+            system.settings.schedule &&
+            new Date(system.settings.schedule) > new Date() && (
+              <div className="notice amber mx-6 mt-4" role="status">
+                Thông báo bảo trì sắp tới (
+                {new Date(system.settings.schedule).toLocaleString("vi-VN")}):{" "}
+                {system.settings.message || "Hệ thống sẽ tạm ngừng trong thời gian bảo trì."}
+              </div>
+            )}
           {role === 0 && (
             <div className="h-full" hidden={!editor}>
               <Editor
@@ -1230,18 +1212,13 @@ export default function App({ initial }: any) {
                   go,
                   notify,
                   save,
-                  draftKey:
-                    account!.id +
-                    ":" +
-                    (data.activeProject || "") +
-                    ":" +
-                    version,
+                  saved,
+                  draftKey: account!.id + ":" + (data.activeProject || "") + ":" + version,
                   title,
                   rename,
                   version,
                   initialGraph: data["v" + version],
-                  scenario:
-                    brief.rate || data.scenario || system.simulation.rate,
+                  scenario: brief.rate || data.scenario || system.simulation.rate,
                   components: system.catalog,
                   onRun: (graph, detailed) => {
                     const rate = Number(
@@ -1257,7 +1234,14 @@ export default function App({ initial }: any) {
                       graph.nodes.length && graph.edges.length
                         ? ""
                         : "Thiết kế chưa có thành phần được kết nối.";
-                    log(account, "Chạy mô phỏng", "simulation", design, `${rate} req/s${errMsg ? " · Lỗi" : ""}`, errMsg ? "Thất bại" : "Thành công");
+                    log(
+                      account,
+                      "Chạy mô phỏng",
+                      "simulation",
+                      design,
+                      `${rate} req/s${errMsg ? " · Lỗi" : ""}`,
+                      errMsg ? "Thất bại" : "Thành công",
+                    );
                     setSystem((prev) => ({
                       ...prev,
                       runs: prev.runs.map((r, i) =>
@@ -1273,9 +1257,16 @@ export default function App({ initial }: any) {
                           id: detailed?.id || "RUN-" + Date.now().toString(36).toUpperCase(),
                           at: detailed?.at || now(),
                           design,
+                          projectId: data.activeProject,
                           task: data.task,
                           rate,
-                          duration: Number(brief.duration || system.simulation.duration || 600),
+                          duration: Number(
+                            detailed?.duration ||
+                              Math.min(
+                                120,
+                                Number(brief.duration || system.simulation.duration || 60),
+                              ),
+                          ),
                           warmup: Number(brief.warmup || system.simulation.warm || 30),
                           modelVersion: "des-web-1.0",
                           avg: detailed?.avg ?? fallback.avg,
@@ -1294,6 +1285,14 @@ export default function App({ initial }: any) {
                     });
                   },
                   resourceBudget: system.settings.maxCpu || 32,
+                  targetP95:
+                    Number(String(brief.targets || "").match(/p95[^0-9]*(\d+)/i)?.[1]) || 320,
+                  targetComp:
+                    Number(
+                      String(brief.targets || "")
+                        .match(/hoàn tất[^0-9]*(\d+(?:[.,]\d+)?)/i)?.[1]
+                        ?.replace(",", "."),
+                    ) || 99,
                   rateFixed: brief.ratePolicy === "Cố định",
                   onReportIssue: (reason, sim) => {
                     const incId = uid("INC");
@@ -1316,7 +1315,10 @@ export default function App({ initial }: any) {
                     setSystem((prev) => ({
                       ...prev,
                       reports: [entry, ...prev.reports],
-                      logs: [audit(account, "Báo cáo sự cố mô phỏng", "reports", incId, reason), ...prev.logs],
+                      logs: [
+                        audit(account, "Báo cáo sự cố mô phỏng", "reports", incId, reason),
+                        ...prev.logs,
+                      ],
                     }));
                     notify(`Đã gửi báo cáo sự cố ${incId} cho Quản trị viên`);
                   },
@@ -1329,30 +1331,32 @@ export default function App({ initial }: any) {
                         .filter(
                           (x) =>
                             graph.nodes.some(
-                              (n) => String(n.name).toLowerCase() === x,
+                              (n) =>
+                                String(system.catalog[n.k]?.name || n.name).toLowerCase() === x,
                             ) ===
                             (key === "restricted"),
                         )
                         .map(
                           (x) =>
-                            (key === "required"
-                              ? "Thiếu thành phần: "
-                              : "Thành phần bị cấm: ") + x,
+                            (key === "required" ? "Thiếu thành phần: " : "Thành phần bị cấm: ") + x,
                         ),
                     ),
                   config: {
                     ...system.simulation,
-                    ...(brief.duration
-                      ? { duration: brief.duration, warm: brief.warmup }
-                      : {}),
+                    ...(brief.duration ? { duration: brief.duration, warm: brief.warmup } : {}),
                   },
                   can,
-                  cls: (data.projects?.find((p) => p.id === data.activeProject)?.classCode) || cls[0],
-                  groupLabel: data.myGroup ? (data.groupMeta?.[data.myGroup]?.name || data.myGroup) : "Cá nhân",
+                  cls: data.projects?.find((p) => p.id === data.activeProject)?.classCode || cls[0],
+                  groupLabel: data.myGroup
+                    ? data.groupMeta?.[data.myGroup]?.name || data.myGroup
+                    : "Cá nhân",
                   projects: data.projects || [
                     {
                       id: "PRJ-1",
-                      name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(/ v\d+$/, ""),
+                      name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(
+                        / v\d+$/,
+                        "",
+                      ),
                       task: data.task,
                       classCode: cls[0],
                       status: "Đang làm",
@@ -1365,11 +1369,14 @@ export default function App({ initial }: any) {
                   versions: data.versions || [],
                   simRuns: data.simRuns || [],
                   allSnapshots: data.allSnapshots || data.snapshots || [],
-                  onOpenProject: (p) => {
+                  onOpenProject: (p, current) => {
                     const existing = data.projects || [
                       {
                         id: "PRJ-1",
-                        name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(/ v\d+$/, ""),
+                        name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(
+                          / v\d+$/,
+                          "",
+                        ),
                         task: data.task,
                         classCode: cls[0],
                         status: "Đang làm",
@@ -1380,10 +1387,22 @@ export default function App({ initial }: any) {
                     ];
                     const activeId = data.activeProject || existing[0].id;
                     if (p.id === activeId) return;
+                    const curVersions = current?.dirty
+                      ? [...data.versions, title + " v" + (version + 1)]
+                      : data.versions;
+                    const curMeta = current?.dirty
+                      ? {
+                          ...data.versionMeta,
+                          [version]: { author: account?.name, at: now(), sheets: current.sheets },
+                        }
+                      : data.versionMeta || {};
                     const snap = {
-                      versions: data.versions,
-                      versionMeta: data.versionMeta || {},
-                      ...Object.fromEntries((data.versions || []).map((_, i) => ["v" + (i + 1), data["v" + (i + 1)]])),
+                      versions: curVersions,
+                      versionMeta: curMeta,
+                      ...Object.fromEntries(
+                        (data.versions || []).map((_, i) => ["v" + (i + 1), data["v" + (i + 1)]]),
+                      ),
+                      ...(current?.dirty ? { ["v" + (version + 1)]: current.graph } : {}),
                     };
                     const next = p.design || {
                       versions: [p.name + " v1"],
@@ -1398,21 +1417,30 @@ export default function App({ initial }: any) {
                       editorKey: Date.now(),
                       projects: existing.map((x) =>
                         x.id === activeId
-                          ? { ...x, design: snap }
+                          ? {
+                              ...x,
+                              design: snap,
+                              ...(current?.sheets ? { sheets: current.sheets } : {}),
+                              updated: now(),
+                            }
                           : x.id === p.id
                             ? { ...x, design: undefined }
                             : x,
                       ),
                     };
-                    for (let i = 1; i <= Math.max((data.versions || []).length, next.versions.length); i++)
+                    for (let i = 1; i <= Math.max(curVersions.length, next.versions.length); i++)
                       change["v" + i] = next["v" + i];
                     update(change);
+                    V(true);
                   },
                   onSaveReport: (projectId, reportText) => {
                     const existing = data.projects || [
                       {
                         id: "PRJ-1",
-                        name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(/ v\d+$/, ""),
+                        name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(
+                          / v\d+$/,
+                          "",
+                        ),
                         task: data.task,
                         classCode: cls[0],
                         status: "Đang làm",
@@ -1423,9 +1451,7 @@ export default function App({ initial }: any) {
                     ];
                     update({
                       projects: existing.map((x) =>
-                        x.id === projectId
-                          ? { ...x, report: reportText, updated: now() }
-                          : x,
+                        x.id === projectId ? { ...x, report: reportText, updated: now() } : x,
                       ),
                     });
                     notify("Đã lưu báo cáo của nhóm");
@@ -1434,7 +1460,10 @@ export default function App({ initial }: any) {
                     const existing = data.projects || [
                       {
                         id: "PRJ-1",
-                        name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(/ v\d+$/, ""),
+                        name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(
+                          / v\d+$/,
+                          "",
+                        ),
                         task: data.task,
                         classCode: cls[0],
                         status: "Đang làm",
@@ -1445,9 +1474,7 @@ export default function App({ initial }: any) {
                     ];
                     update({
                       projects: existing.map((x) =>
-                        x.id === projectId
-                          ? { ...x, sheets: nextSheets, updated: now() }
-                          : x,
+                        x.id === projectId ? { ...x, sheets: nextSheets, updated: now() } : x,
                       ),
                     });
                   },
@@ -1505,10 +1532,7 @@ export default function App({ initial }: any) {
               </label>
               <label>
                 Bài tập
-                <select
-                  value={data.task}
-                  onChange={(e) => setGradeTask(e.target.value)}
-                >
+                <select value={data.task} onChange={(e) => setGradeTask(e.target.value)}>
                   {sentTasks.map((t) => (
                     <option key={t}>{t}</option>
                   ))}
@@ -1519,10 +1543,7 @@ export default function App({ initial }: any) {
           {role === 0 && ["submit", "grade"].includes(page) && (
             <label className="row px-6 pt-4">
               Bài tập
-              <select
-                value={data.task}
-                onChange={(e) => update({ task: e.target.value })}
-              >
+              <select value={data.task} onChange={(e) => update({ task: e.target.value })}>
                 {data.taskOptions.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
@@ -1533,9 +1554,7 @@ export default function App({ initial }: any) {
             <AccountPage
               key={account!.id + page}
               logins={system.logs
-                .filter(
-                  (l) => l.actorId === account!.id && l.action === "Đăng nhập",
-                )
+                .filter((l) => l.actorId === account!.id && l.action === "Đăng nhập")
                 .slice(0, 5)}
               account={account!}
               page={page}
@@ -1548,9 +1567,7 @@ export default function App({ initial }: any) {
               changeAccount={changeAccount}
               setPrefs={setPrefs}
               logout={logout}
-              emailTaken={(email) =>
-                accounts.some((a) => a.id !== activeId && a.email === email)
-              }
+              emailTaken={(email) => accounts.some((a) => a.id !== activeId && a.email === email)}
             />
           ) : role === 2 ? (
             <Suspense
@@ -1591,9 +1608,7 @@ export default function App({ initial }: any) {
                   role +
                   data.class +
                   owner +
-                  (["submit", "grade", "assistant"].includes(page)
-                    ? holder + data.task
-                    : "")
+                  (["submit", "grade", "assistant"].includes(page) ? holder + data.task : "")
                 }
                 {...props}
               />
@@ -1619,11 +1634,7 @@ export default function App({ initial }: any) {
             <>
               <input
                 autoFocus
-                placeholder={
-                  role === 2
-                    ? "Tìm trang quản trị…"
-                    : "Tìm trang, lớp học, bài tập…"
-                }
+                placeholder={role === 2 ? "Tìm trang quản trị…" : "Tìm trang, lớp học, bài tập…"}
                 value={query}
                 onChange={(ev) => Q(ev.target.value)}
               />
@@ -1639,9 +1650,7 @@ export default function App({ initial }: any) {
                         ...classes.map((c) => ["class", c.join(" · ")]),
                       ]),
                 ]
-                  .filter((x) =>
-                    x[1].toLowerCase().includes(query.toLowerCase()),
-                  )
+                  .filter((x) => x[1].toLowerCase().includes(query.toLowerCase()))
                   .map(([id, t]) => (
                     <button
                       className="flat justify-start"
@@ -1652,6 +1661,7 @@ export default function App({ initial }: any) {
                             class: classes.findIndex((c) => t.includes(c[0])),
                           });
                         if (id === "grade") setGradeOpened(false);
+                        if (id === "task") setTaskDetail(t === data.task ? t : "");
                         go(id);
                       }}
                     >
@@ -1673,17 +1683,36 @@ export default function App({ initial }: any) {
                           x.id === req.id ? { ...x, status } : x,
                         );
                         if (status === "Đã chấp nhận") {
-                          const g = { members: [], leader: "", max: 5, status: "Đang mở", ...seed[req.group], ...data.groupMeta?.[req.group] };
+                          const g = {
+                            members: [],
+                            leader: "",
+                            max: 5,
+                            status: "Đang mở",
+                            ...seed[req.group],
+                            ...data.groupMeta?.[req.group],
+                          };
                           if (g.status !== "Đang mở" || g.members.length >= g.max) {
                             notify("Nhóm đã đầy hoặc không nhận thành viên");
                             return;
                           }
-                          if (data.myGroup) {
-                            notify("Bạn đã thuộc một nhóm trong lớp này");
+                          const reqClass = g.classCode || "SE1845";
+                          const alreadyInReqClass = Object.keys(groupsNow).some((id) => {
+                            const og = groupsNow[id];
+                            return (
+                              (og.classCode || "SE1845") === reqClass &&
+                              og.status !== "Đã giải thể" &&
+                              og.members?.includes(account!.name)
+                            );
+                          });
+                          if (alreadyInReqClass) {
+                            notify(`Bạn đã thuộc một nhóm trong lớp ${reqClass}`);
                             return;
                           }
                           update({
-                            groupMeta: { ...data.groupMeta, [req.group]: { ...g, members: [...g.members, "@me"] } },
+                            groupMeta: {
+                              ...data.groupMeta,
+                              [req.group]: { ...g, members: [...g.members, "@me"] },
+                            },
                             groupRequests: nextReqs,
                           });
                         } else {
@@ -1723,12 +1752,9 @@ export default function App({ initial }: any) {
                 }
               </p>
               <p>
-                Đăng xuất để thử tài khoản khác. Dữ liệu minh họa được lưu trên
-                trình duyệt này.
+                Đăng xuất để thử tài khoản khác. Dữ liệu minh họa được lưu trên trình duyệt này.
               </p>
-              <button onClick={() => go("landing")}>
-                Giới thiệu ArchiTrial
-              </button>
+              <button onClick={() => go("landing")}>Giới thiệu ArchiTrial</button>
             </>
           ) : null}
         </Modal>

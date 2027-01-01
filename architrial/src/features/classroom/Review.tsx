@@ -4,8 +4,8 @@ import { Badge, Field, Modal, Table } from "@/components/ui";
 import { initial } from "@/features/editor/Editor";
 import { names } from "@/lib/model";
 import SubmissionFlow, { statusOf, policyOf } from "./SubmissionFlow";
-import { Flag } from "@/features/admin/shared";
-import { rubricFor, fitGrade, defaultItems } from "./Rubrics";
+import { Flag } from "@/components/DataGrid";
+import { rubricFor, fitGrade, defaultItems } from "@/features/instructor/Rubrics";
 import { Diagram, total } from "./records";
 import { seed as groupSeed } from "./Groups";
 import { runs } from "./Analytics";
@@ -28,41 +28,81 @@ export const sample = {
 function Summary({ s, name = "" }) {
   return (
     <div className="box">
-      <h3>{name || (s.group ? "Nhóm " + s.group : "Bản nộp")} · {s.task}</h3>
+      <h3>
+        {name || (s.group ? "Nhóm " + s.group : "Bản nộp")} · {s.task}
+      </h3>
       <strong>
         {s.design} · {s.run}
       </strong>
       {s.id && <p>Mã bài nộp: {s.id}</p>}
       <Diagram graph={s.graph} />
-      {!s.metrics && <p>
-        {s.run === runs[0]
-          ? "P95 246 ms · Hoàn tất 98,3% · Đạt mục tiêu"
-          : "P95 325 ms · Hoàn tất 90,8% · Chưa đạt mục tiêu"}
-      </p>}
+      {!s.metrics && (
+        <p>
+          {s.run === runs[0]
+            ? "P95 246 ms · Hoàn tất 98,3% · Đạt mục tiêu"
+            : "P95 325 ms · Hoàn tất 90,8% · Chưa đạt mục tiêu"}
+        </p>
+      )}
       <hr />
       <h3>Giải thích của nhóm</h3>
       {s.reason}
       {s.miss && <p>Nguyên nhân: {s.miss}</p>}
       <p>Cải tiến: {s.suggest}</p>
-      {s.metrics && <p>{s.metrics.id}: P95 {s.metrics.p95} ms, thông lượng {s.metrics.tput} req/s, hoàn tất {s.metrics.completion}%, nút thắt {s.metrics.bottleneck}</p>}
+      {s.metrics && (
+        <p>
+          {s.metrics.id}: P95 {s.metrics.p95} ms, thông lượng {s.metrics.tput} req/s, hoàn tất{" "}
+          {s.metrics.completion}%, nút thắt {s.metrics.bottleneck}
+        </p>
+      )}
       {s.by && <p>Người nộp: {s.by}</p>}
     </div>
   );
 }
-export default function Review({ page, data, role, update, notify, go, aiEnabled, aiConfig, aiTemplates = [], trackAI, account, components }: any) {
+export default function Review({
+  page,
+  data,
+  role,
+  update,
+  notify,
+  go,
+  aiEnabled,
+  aiConfig,
+  aiTemplates = [],
+  trackAI,
+  account,
+  components,
+}: any) {
   const rubric = rubricFor(data, data.snapshots.at(-1)?.task || data.task),
     criteria = rubric.items.map((c) => c.name),
     weights = rubric.items.map((c) => c.weight),
     desc = rubric.items.map((c) => c.desc);
-  const myGroupObj = !role && data.myGroup ? { members: [], leader: "", ...groupSeed[data.myGroup], ...data.groupMeta?.[data.myGroup] } : null;
+  const myGroupObj =
+    !role && data.myGroup
+      ? { members: [], leader: "", ...groupSeed[data.myGroup], ...data.groupMeta?.[data.myGroup] }
+      : null;
   const isLeader = role !== 0 || !myGroupObj || myGroupObj.leader === "@me";
   const [step, S] = useState(data.snapshots.length ? 3 : 0),
-    [form, F] = useState({ ...sample, task: data.task, reason: "", suggest: "", ...(data.versions.includes(sample.design) ? {} : { design: data.versions.at(-1), run: "" }) }),
-    [selectedDesigns, setSelectedDesigns] = useState<string[]>([data.versions.includes(sample.design) ? sample.design : data.versions.at(-1)]),
-    [perfChoice, setPerfChoice] = useState<string>(data.versions.includes(sample.design) ? sample.design : data.versions.at(-1)),
+    [form, F] = useState({
+      ...sample,
+      task: data.task,
+      reason: "",
+      suggest: "",
+      ...(data.versions.includes(sample.design) ? {} : { design: data.versions.at(-1), run: "" }),
+    }),
+    [selectedDesigns, setSelectedDesigns] = useState<string[]>(
+      [data.versions.includes(sample.design) ? sample.design : data.versions.at(-1)].filter(
+        Boolean,
+      ),
+    ),
+    [perfChoice, setPerfChoice] = useState<string>(
+      data.versions.includes(sample.design) ? sample.design : data.versions.at(-1) || "",
+    ),
     [dialog, M] = useState(""),
     [grade, G] = useState(
-      fitGrade(data.draft || { scores: rubric.items.map(() => 0), comments: [], feedback: "" }, rubric.items),
+      fitGrade(
+        data.draft || { scores: rubric.items.map(() => 0), comments: [], feedback: "" },
+        rubric.items,
+      ),
     ),
     [inspectEntry, setInspectEntry] = useState(""),
     [correctionReason, setCorrectionReason] = useState(""),
@@ -70,30 +110,87 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
       "Vì sao nhóm chọn ba bản sao? Hãy bổ sung số liệu về độ trễ khi Cache không có dữ liệu.",
     ),
     [approved, H] = useState(false);
-  const logAi = (decision) => update({ aiLog: [{ at: new Date().toISOString(), attempt: data.snapshots.length, decision, text: ai }, ...(data.aiLog || [])] });
+  const logAi = (decision) =>
+    update({
+      aiLog: [
+        { at: new Date().toISOString(), attempt: data.snapshots.length, decision, text: ai },
+        ...(data.aiLog || []),
+      ],
+    });
   const policy = policyOf(data);
   const [agree, setAgree] = useState(false);
-  const brief = data.meta?.[data.task] || {}, vi = data.versions.indexOf(form.design);
-  const graph = data["v" + (vi + 1)] || initial;
   const catalogName = (k: number) => components?.[k]?.name || names[k] || "";
-  const kinds = graph.nodes.map((n) => catalogName(n.k));
-  const list = (t) => String(t || "").split(/[,;·\n]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-  const allCatalogNames = (components?.length ? components.filter((c) => !c.archived).map((c) => c.name) : names);
-  const missing = allCatalogNames.filter((n) => list(brief.required).includes(n.toLowerCase()) && !kinds.includes(n));
-  const banned = allCatalogNames.filter((n) => list(brief.restricted).includes(n.toLowerCase()) && kinds.includes(n));
+  const list = (t) =>
+    String(t || "")
+      .split(/[,;·\n]+/)
+      .map((x) => x.trim().toLowerCase())
+      .filter(Boolean);
+  const allCatalogNames = components?.length
+    ? components.filter((c) => !c.archived).map((c) => c.name)
+    : names;
   const runForDesign = (dName: string) =>
+    // TODO(BE): Remove hardcoded demo run IDs once real simulation_runs table exists.
     (data.simRuns || []).find((r) => r.design === dName && !r.cancelled && !r.error) ||
-    (dName === sample.design ? { id: runs[0] } : dName === "Three-Tier Architecture v1" ? { id: runs[1] } : undefined);
-  const sim = (data.simRuns || []).find((r) => r.design === form.design && !r.cancelled && !r.error), runId = sim?.id || form.run;
-  const batchEntries = (selectedDesigns.length ? selectedDesigns : [form.design]).map((dName) => {
+    (dName === sample.design
+      ? { id: runs[0] }
+      : dName === "Three-Tier Architecture v1"
+        ? { id: runs[1] }
+        : undefined);
+  const batchEntries = selectedDesigns.map((dName) => {
     const idx = data.versions.indexOf(dName);
     const g = data["v" + (idx + 1)] || initial;
     const r = (data.simRuns || []).find((x) => x.design === dName && !x.cancelled && !x.error);
-    return { design: dName, graph: structuredClone(g), run: r?.id || (dName === sample.design ? runs[0] : dName === "Three-Tier Architecture v1" ? runs[1] : ""), metrics: r };
+    return {
+      design: dName,
+      graph: structuredClone(g),
+      run:
+        r?.id ||
+        (dName === sample.design ? runs[0] : dName === "Three-Tier Architecture v1" ? runs[1] : ""),
+      metrics: r,
+    };
   });
   const primaryEntry = batchEntries.find((e) => e.design === perfChoice) || batchEntries[0];
-  const allEntriesHaveRun = batchEntries.every((e) => !!e.run);
-  const checks: [string, boolean][] = [["Có phiên bản thiết kế", batchEntries.length > 0 && vi >= 0], ["Tất cả bản thiết kế đều có kết quả mô phỏng", allEntriesHaveRun], ["Có giải thích", !!form.reason?.trim()], ["Có phân tích nút thắt", !!form.miss?.trim()], ["Có đề xuất cải tiến", !!form.suggest?.trim()], [missing.length ? "Thiếu thành phần: " + missing.join(", ") : "Đủ thành phần bắt buộc", !missing.length], [banned.length ? "Dùng thành phần bị cấm: " + banned.join(", ") : "Không dùng thành phần bị cấm", !banned.length]];
+  const brief = data.meta?.[data.task] || {},
+    vi = data.versions.indexOf(primaryEntry?.design || form.design);
+  const graph = primaryEntry?.graph || data["v" + (vi + 1)] || initial;
+  const sim =
+      primaryEntry?.metrics ||
+      (data.simRuns || []).find((r) => r.design === form.design && !r.cancelled && !r.error),
+    runId = primaryEntry?.run || sim?.id || form.run;
+  const missingByEntry = batchEntries.flatMap((ent) => {
+    const ekinds = (ent.graph?.nodes || []).map((n) => catalogName(n.k));
+    const miss = allCatalogNames.filter(
+      (n) => list(brief.required).includes(n.toLowerCase()) && !ekinds.includes(n),
+    );
+    return miss.length ? [`${ent.design}: ${miss.join(", ")}`] : [];
+  });
+  const bannedByEntry = batchEntries.flatMap((ent) => {
+    const ekinds = (ent.graph?.nodes || []).map((n) => catalogName(n.k));
+    const bad = allCatalogNames.filter(
+      (n) => list(brief.restricted).includes(n.toLowerCase()) && ekinds.includes(n),
+    );
+    return bad.length ? [`${ent.design}: ${bad.join(", ")}`] : [];
+  });
+  const allEntriesHaveRun = batchEntries.length > 0 && batchEntries.every((e) => !!e.run);
+  const checks: [string, boolean][] = [
+    ["Chọn ít nhất một phiên bản thiết kế", batchEntries.length > 0],
+    ["Tất cả bản thiết kế đều có kết quả mô phỏng", allEntriesHaveRun],
+    ["Có giải thích", !!form.reason?.trim()],
+    ["Có phân tích nút thắt", !!form.miss?.trim()],
+    ["Có đề xuất cải tiến", !!form.suggest?.trim()],
+    [
+      missingByEntry.length
+        ? "Thiếu thành phần: " + missingByEntry.join(" | ")
+        : "Đủ thành phần bắt buộc",
+      !missingByEntry.length,
+    ],
+    [
+      bannedByEntry.length
+        ? "Dùng thành phần bị cấm: " + bannedByEntry.join(" | ")
+        : "Không dùng thành phần bị cấm",
+      !bannedByEntry.length,
+    ],
+  ];
   const last = data.snapshots.at(-1),
     score = (g) => g.scores.reduce((a, b) => a + b, 0),
     patch = (p) => G({ ...grade, ...p }),
@@ -106,7 +203,18 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
           </p>
         ))}
         {g.feedback}
-        {[["strengths", "Điểm mạnh"], ["weaknesses", "Điểm yếu"], ["suggestions", "Đề xuất"]].map(([k, t]) => g[k] && <p key={k}><strong>{t}:</strong> {g[k]}</p>)}
+        {[
+          ["strengths", "Điểm mạnh"],
+          ["weaknesses", "Điểm yếu"],
+          ["suggestions", "Đề xuất"],
+        ].map(
+          ([k, t]) =>
+            g[k] && (
+              <p key={k}>
+                <strong>{t}:</strong> {g[k]}
+              </p>
+            ),
+        )}
       </div>
     );
   if (page === "submit" && !role)
@@ -130,14 +238,26 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
                     <div className="row justify-between flex-wrap" key={entry.design}>
                       <span>
                         <strong>{entry.design}</strong> · {entry.run}
-                        {chosen && <> <Badge tone="green">Chọn xếp hạng hiệu năng</Badge></>}
+                        {chosen && (
+                          <>
+                            {" "}
+                            <Badge tone="green">Chọn xếp hạng hiệu năng</Badge>
+                          </>
+                        )}
                       </span>
                       {isLeader && !chosen && (
                         <button
                           onClick={() => {
                             const updated = data.snapshots.map((s, idx) =>
                               idx === data.snapshots.length - 1
-                                ? { ...s, selectedForPerformance: entry.design, design: entry.design, run: entry.run, metrics: entry.metrics, graph: entry.graph }
+                                ? {
+                                    ...s,
+                                    selectedForPerformance: entry.design,
+                                    design: entry.design,
+                                    run: entry.run,
+                                    metrics: entry.metrics,
+                                    graph: entry.graph,
+                                  }
                                 : s,
                             );
                             update({ snapshots: updated });
@@ -167,11 +287,20 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
                     const nextConsent = !last.groupConsent;
                     const updated = data.snapshots.map((s, idx) =>
                       idx === data.snapshots.length - 1
-                        ? { ...s, groupConsent: nextConsent, groupConsentBy: account?.name, groupConsentAt: new Date().toISOString() }
+                        ? {
+                            ...s,
+                            groupConsent: nextConsent,
+                            groupConsentBy: account?.name,
+                            groupConsentAt: new Date().toISOString(),
+                          }
                         : s,
                     );
                     update({ snapshots: updated });
-                    notify(nextConsent ? "Đã cấp quyền chia sẻ thiết kế với lớp" : "Đã thu hồi quyền chia sẻ với lớp");
+                    notify(
+                      nextConsent
+                        ? "Đã cấp quyền chia sẻ thiết kế với lớp"
+                        : "Đã thu hồi quyền chia sẻ với lớp",
+                    );
                   }}
                 >
                   {last.groupConsent ? "Thu hồi quyền chia sẻ" : "Cho phép chia sẻ với lớp"}
@@ -181,11 +310,17 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
             {isLeader ? (
               <button onClick={() => S(0)}>Nộp lại bằng bản mới</button>
             ) : (
-              <p className="amber">Chỉ trưởng nhóm ({myGroupObj?.leader}) mới có quyền nộp lại hoặc đổi thiết kế xếp hạng.</p>
+              <p className="amber">
+                Chỉ trưởng nhóm ({myGroupObj?.leader}) mới có quyền nộp lại hoặc đổi thiết kế xếp
+                hạng.
+              </p>
             )}
             {data.snapshots.slice(0, -1).map((s, i) => (
               <details key={i}>
-                <summary>Lần nộp {i + 1}{s.grade ? " · " + total({ published: s.grade }) + "/100" : ""}</summary>
+                <summary>
+                  Lần nộp {i + 1}
+                  {s.grade ? " · " + total({ published: s.grade }) + "/100" : ""}
+                </summary>
                 <Summary s={s} />
               </details>
             ))}
@@ -194,7 +329,8 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
           <>
             {!isLeader && (
               <div className="notice amber" role="alert">
-                Chỉ trưởng nhóm ({myGroupObj?.leader}) mới có quyền nộp bài hoặc nộp lại. Bạn đang xem ở chế độ thành viên.
+                Chỉ trưởng nhóm ({myGroupObj?.leader}) mới có quyền nộp bài hoặc nộp lại. Bạn đang
+                xem ở chế độ thành viên.
               </div>
             )}
             <ol className="steps" aria-label="Tiến trình nộp bài">
@@ -230,14 +366,23 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
                                 : selectedDesigns.filter((x) => x !== vName);
                               setSelectedDesigns(next);
                               if (next.length && !next.includes(form.design)) {
-                                F({ ...form, design: next[0], run: runForDesign(next[0])?.id || "", miss: "" });
+                                F({
+                                  ...form,
+                                  design: next[0],
+                                  run: runForDesign(next[0])?.id || "",
+                                  miss: "",
+                                });
                               }
                               if (next.length && !next.includes(perfChoice)) setPerfChoice(next[0]);
                             }}
                           />
                           <span>{vName}</span>
                         </label>
-                        {hitRun ? <Badge tone="green">{hitRun.id}</Badge> : <Badge tone="amber">Chưa có kết quả</Badge>}
+                        {hitRun ? (
+                          <Badge tone="green">{hitRun.id}</Badge>
+                        ) : (
+                          <Badge tone="amber">Chưa có kết quả</Badge>
+                        )}
                       </div>
                     );
                   })}
@@ -249,14 +394,22 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
                     value={perfChoice}
                     onChange={(e) => {
                       setPerfChoice(e.target.value);
-                      F({ ...form, design: e.target.value, run: runForDesign(e.target.value)?.id || "" });
+                      F({
+                        ...form,
+                        design: e.target.value,
+                        run: runForDesign(e.target.value)?.id || "",
+                      });
                     }}
                   />
                 )}
-                {!allEntriesHaveRun && (
-                  <p className="amber">
-                    Vui lòng chạy mô phỏng cho các phiên bản đã chọn trước khi nộp bài.
-                  </p>
+                {!selectedDesigns.length ? (
+                  <p className="amber">Chọn ít nhất một phiên bản thiết kế để nộp.</p>
+                ) : (
+                  !allEntriesHaveRun && (
+                    <p className="amber">
+                      Vui lòng chạy mô phỏng cho các phiên bản đã chọn trước khi nộp bài.
+                    </p>
+                  )
                 )}
               </div>
             ) : step === 1 ? (
@@ -281,12 +434,22 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
                 <Summary s={{ ...form, run: runId, metrics: sim, graph }} />
                 <div className="box">
                   <h3>Checklist trước khi nộp</h3>
-                  {checks.map(([t, ok]) => <p key={t} className={ok ? "green" : "amber"}>{ok ? "✓" : "✗"} {t}</p>)}
-                  <label className="row"><input type="checkbox" checked={agree} onChange={() => setAgree(!agree)} /> Tôi xác nhận đã đáp ứng các yêu cầu bài tập</label>
+                  {checks.map(([t, ok]) => (
+                    <p key={t} className={ok ? "green" : "amber"}>
+                      {ok ? "✓" : "✗"} {t}
+                    </p>
+                  ))}
+                  <label className="row">
+                    <input type="checkbox" checked={agree} onChange={() => setAgree(!agree)} /> Tôi
+                    xác nhận đã đáp ứng các yêu cầu bài tập
+                  </label>
                 </div>
               </>
             )}
-            <p>Đã nộp {policy.used}/{policy.max} lần{policy.late ? " · Đã quá hạn, bài nộp sẽ được đánh dấu muộn" : ""}</p>
+            <p>
+              Đã nộp {policy.used}/{policy.max} lần
+              {policy.late ? " · Đã quá hạn, bài nộp sẽ được đánh dấu muộn" : ""}
+            </p>
             {policy.block && <p className="amber">{policy.block}</p>}
             <div className="row justify-end">
               <button onClick={() => (step ? S(step - 1) : last ? S(3) : go("group"))}>
@@ -300,18 +463,20 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
                   !batchEntries.length ||
                   !allEntriesHaveRun ||
                   (step === 1 &&
-                    (!form.reason.trim() ||
-                      !form.suggest.trim() ||
-                      !form.miss.trim())) ||
+                    (!form.reason.trim() || !form.suggest.trim() || !form.miss.trim())) ||
                   (step === 2 && (!agree || checks.some((c) => !c[1])))
                 }
                 onClick={() => {
                   if (step === 2) {
-                    if (!isLeader || policyOf(data).block) return;
+                    if (!isLeader || policyOf(data).block || !primaryEntry) return;
                     const batchId = "BAT-" + Date.now().toString(36).toUpperCase();
                     update({
                       snapshots: [
-                        ...data.snapshots.map((s, i) => (i === data.snapshots.length - 1 && data.published ? { ...s, grade: data.published } : s)),
+                        ...data.snapshots.map((s, i) =>
+                          i === data.snapshots.length - 1 && data.published
+                            ? { ...s, grade: data.published }
+                            : s,
+                        ),
                         {
                           ...form,
                           id: "SUB-" + Date.now().toString(36).toUpperCase(),
@@ -351,7 +516,12 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
         <h1>Điểm và phản hồi{data.myGroup ? " · " + data.myGroup : ""}</h1>
         <SubmissionFlow data={data} role={role} update={update} notify={notify} account={account} />
         {data.published ? summary(data.published) : <p>Giảng viên chưa công bố điểm.</p>}
-        {data.private && <div className="box" style={{ whiteSpace: "pre-wrap" }}><strong>Phản hồi riêng</strong><p>{data.private}</p></div>}
+        {data.private && (
+          <div className="box" style={{ whiteSpace: "pre-wrap" }}>
+            <strong>Phản hồi riêng</strong>
+            <p>{data.private}</p>
+          </div>
+        )}
       </>
     );
   if (page === "submit")
@@ -360,13 +530,7 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
         <h1>Bài nộp của lớp</h1>
         <Table
           heads="Nhóm|Thiết kế|Trạng thái"
-          rows={[
-            [
-              "A01",
-              (last || sample).design,
-              <Flag value={statusOf(data)} />,
-            ],
-          ]}
+          rows={[["A01", (last || sample).design, <Flag value={statusOf(data)} />]]}
           open={() => go("grade")}
         />
       </>
@@ -381,7 +545,9 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
         <div className="box stack">
           <p>Chưa có bài nộp nào để chấm{data.unitName ? ` cho ${data.unitName}` : ""}.</p>
           <div className="row">
-            <button className="primary" onClick={() => go("submit")}>Mở danh sách bài nộp</button>
+            <button className="primary" onClick={() => go("submit")}>
+              Mở danh sách bài nộp
+            </button>
           </div>
         </div>
       </>
@@ -389,24 +555,43 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
   const activeReviewSnap = last;
   const activeEntryObj =
     activeReviewSnap.entries?.find((e) => e.design === inspectEntry) ||
-    activeReviewSnap.entries?.find((e) => e.design === (activeReviewSnap.selectedForPerformance || activeReviewSnap.design));
+    activeReviewSnap.entries?.find(
+      (e) => e.design === (activeReviewSnap.selectedForPerformance || activeReviewSnap.design),
+    );
   const shownSummary = activeEntryObj
-    ? { ...activeReviewSnap, design: activeEntryObj.design, run: activeEntryObj.run, metrics: activeEntryObj.metrics, graph: activeEntryObj.graph }
+    ? {
+        ...activeReviewSnap,
+        design: activeEntryObj.design,
+        run: activeEntryObj.run,
+        metrics: activeEntryObj.metrics,
+        graph: activeEntryObj.graph,
+      }
     : activeReviewSnap;
   const privateText = [
     grade.feedback?.trim(),
     grade.strengths?.trim() && "Điểm mạnh: " + grade.strengths.trim(),
     grade.weaknesses?.trim() && "Điểm yếu: " + grade.weaknesses.trim(),
     grade.suggestions?.trim() && "Đề xuất: " + grade.suggestions.trim(),
-  ].filter(Boolean).join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
   const actorName = account?.name || "Giảng viên";
   const updateLastSnap = (patchSnap: any, msg: string, actionLabel: string) => {
-    const updated = data.snapshots.map((s, idx) => (idx === data.snapshots.length - 1 ? { ...s, ...patchSnap } : s));
+    const updated = data.snapshots.map((s, idx) =>
+      idx === data.snapshots.length - 1 ? { ...s, ...patchSnap } : s,
+    );
     update({
       snapshots: updated,
       history: [
         ...data.history,
-        [data.history.length + 1, actionLabel, "—", actorName, new Date().toLocaleString("vi-VN"), "—"],
+        [
+          data.history.length + 1,
+          actionLabel,
+          "—",
+          actorName,
+          new Date().toLocaleString("vi-VN"),
+          "—",
+        ],
       ],
     });
     notify(msg);
@@ -439,8 +624,14 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
           <button
             onClick={() =>
               updateLastSnap(
-                { verified: !last.verified, verifiedBy: actorName, verifiedAt: new Date().toISOString() },
-                !last.verified ? "Đã xác minh bài thi đủ điều kiện xếp hạng hiệu năng" : "Đã hủy xác minh bài thi",
+                {
+                  verified: !last.verified,
+                  verifiedBy: actorName,
+                  verifiedAt: new Date().toISOString(),
+                },
+                !last.verified
+                  ? "Đã xác minh bài thi đủ điều kiện xếp hạng hiệu năng"
+                  : "Đã hủy xác minh bài thi",
                 !last.verified ? "Xác minh bài thi" : "Hủy xác minh bài thi",
               )
             }
@@ -449,10 +640,16 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
           </button>
           <button
             disabled={!last.groupConsent && !last.classShared}
-            title={!last.groupConsent ? "Cần nhóm cấp quyền chia sẻ (Group Consent) trước" : undefined}
+            title={
+              !last.groupConsent ? "Cần nhóm cấp quyền chia sẻ (Group Consent) trước" : undefined
+            }
             onClick={() =>
               updateLastSnap(
-                { classShared: !last.classShared, sharedBy: actorName, sharedAt: new Date().toISOString() },
+                {
+                  classShared: !last.classShared,
+                  sharedBy: actorName,
+                  sharedAt: new Date().toISOString(),
+                },
                 !last.classShared ? "Đã chia sẻ thiết kế với cả lớp" : "Đã ngừng chia sẻ với lớp",
                 !last.classShared ? "Chia sẻ thiết kế với lớp" : "Ngừng chia sẻ với lớp",
               )
@@ -474,7 +671,8 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
                 className={active ? "primary" : ""}
                 onClick={() => setInspectEntry(ent.design)}
               >
-                {ent.design}{isPicked ? " ★" : ""}
+                {ent.design}
+                {isPicked ? " ★" : ""}
               </button>
             );
           })}
@@ -482,83 +680,121 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
       )}
       <div className="pair">
         <Summary s={shownSummary} name={data.unitName} />
-        {!aiEnabled?<div className="box"><p>Gợi ý AI đang tắt.</p></div>:<div className="box" style={{ background: "var(--tint)" }}>
-          <h3 className="row brand">
-            <Sparkles />
-            Gợi ý AI · Minh họa
-          </h3>
-          <p>
-            Tham chiếu: {shownSummary.run} · Tiêu chí hiệu suất. Không tự động công bố hay chấm
-            điểm.{aiConfig?.safety ? ` An toàn: ${aiConfig.safety}` : ""}{aiConfig?.validation ? " · Đã bật kiểm tra đầu ra." : ""}
-          </p>
-          {aiTemplates.length > 0 && (
-            <label>
-              Mẫu chỉ dẫn AI
-              <select
-                value=""
-                onChange={(e) => {
-                  const tpl = aiTemplates.find((t) => t.id === e.target.value);
-                  if (tpl) {
-                    A(tpl.body);
-                    H(false);
-                  }
-                }}
-              >
-                <option value="">Chọn mẫu từ cấu hình AI…</option>
-                {aiTemplates.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          {data.aiLog?.length > 0 && <details><summary>Lịch sử gợi ý AI, dữ liệu demo ({data.aiLog.length})</summary>{data.aiLog.map((x, k) => <p key={k}>{new Date(x.at).toLocaleString("vi-VN")}, lần nộp {x.attempt}, {x.decision}: {x.text}</p>)}</details>}
-            {ai ? (
-            <>
-              <textarea
-                aria-label="Chỉnh sửa gợi ý"
-                rows={4}
-                value={ai}
-                onChange={(e) => A(e.target.value)}
-              />
-              <div className="row flex-wrap">
-                <button onClick={() => { logAi("Từ chối"); A(""); }}>Từ chối</button>
-                <button
-                  disabled={approved}
-                  onClick={() => {
-                    const nextGrade = { ...grade, feedback: (grade.feedback + " " + ai).trim() };
-                    G(nextGrade);
-                    update({
-                      draft: nextGrade,
-                      aiLog: [{ at: new Date().toISOString(), attempt: data.snapshots.length, decision: "Duyệt vào nháp", text: ai }, ...(data.aiLog || [])],
-                    });
-                    H(true);
-                    notify("Đã lưu gợi ý AI vào nháp phản hồi");
+        {!aiEnabled ? (
+          <div className="box">
+            <p>Gợi ý AI đang tắt.</p>
+          </div>
+        ) : (
+          <div className="box" style={{ background: "var(--tint)" }}>
+            <h3 className="row brand">
+              <Sparkles />
+              Gợi ý AI · Minh họa
+            </h3>
+            <p>
+              Tham chiếu: {shownSummary.run} · Tiêu chí hiệu suất. Không tự động công bố hay chấm
+              điểm.{aiConfig?.safety ? ` An toàn: ${aiConfig.safety}` : ""}
+              {aiConfig?.validation ? " · Đã bật kiểm tra đầu ra." : ""}
+            </p>
+            {aiTemplates.length > 0 && (
+              <label>
+                Mẫu chỉ dẫn AI
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const tpl = aiTemplates.find((t) => t.id === e.target.value);
+                    if (tpl) {
+                      A(tpl.body);
+                      H(false);
+                    }
                   }}
                 >
-                  {approved ? "Đã thêm vào nháp" : "Duyệt vào nháp"}
-                </button>
-              </div>
-            </>
-          ) : (
-            <p>Đã từ chối gợi ý.</p>
-          )}
-          <button
-            onClick={() => {
-              trackAI();H(false);
-              A(
-                ai.startsWith("Nếu")
-                  ? "Vì sao nhóm chọn ba bản sao? Hãy so sánh với hai bản sao."
-                  : "Nếu lưu lượng tăng gấp đôi thì sao? Hãy kiểm tra giới hạn tài nguyên tại Database.",
-              );
-            }}
-          >
-            Tạo lại gợi ý
-          </button>
-        </div>}
+                  <option value="">Chọn mẫu từ cấu hình AI…</option>
+                  {aiTemplates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {data.aiLog?.length > 0 && (
+              <details>
+                <summary>Lịch sử gợi ý AI, dữ liệu demo ({data.aiLog.length})</summary>
+                {data.aiLog.map((x, k) => (
+                  <p key={k}>
+                    {new Date(x.at).toLocaleString("vi-VN")}, lần nộp {x.attempt}, {x.decision}:{" "}
+                    {x.text}
+                  </p>
+                ))}
+              </details>
+            )}
+            {ai ? (
+              <>
+                <textarea
+                  aria-label="Chỉnh sửa gợi ý"
+                  rows={4}
+                  value={ai}
+                  onChange={(e) => A(e.target.value)}
+                />
+                <div className="row flex-wrap">
+                  <button
+                    onClick={() => {
+                      logAi("Từ chối");
+                      A("");
+                    }}
+                  >
+                    Từ chối
+                  </button>
+                  <button
+                    disabled={approved}
+                    onClick={() => {
+                      const nextGrade = { ...grade, feedback: (grade.feedback + " " + ai).trim() };
+                      G(nextGrade);
+                      update({
+                        draft: nextGrade,
+                        aiLog: [
+                          {
+                            at: new Date().toISOString(),
+                            attempt: data.snapshots.length,
+                            decision: "Duyệt vào nháp",
+                            text: ai,
+                          },
+                          ...(data.aiLog || []),
+                        ],
+                      });
+                      H(true);
+                      notify("Đã lưu gợi ý AI vào nháp phản hồi");
+                    }}
+                  >
+                    {approved ? "Đã thêm vào nháp" : "Duyệt vào nháp"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p>Đã từ chối gợi ý.</p>
+            )}
+            <button
+              onClick={() => {
+                trackAI();
+                H(false);
+                A(
+                  ai.startsWith("Nếu")
+                    ? "Vì sao nhóm chọn ba bản sao? Hãy so sánh với hai bản sao."
+                    : "Nếu lưu lượng tăng gấp đôi thì sao? Hãy kiểm tra giới hạn tài nguyên tại Database.",
+                );
+              }}
+            >
+              Tạo lại gợi ý
+            </button>
+          </div>
+        )}
       </div>
       {data.snapshots.slice(0, -1).map((s, i) => (
         <details key={i}>
-          <summary>Lần nộp {i + 1}{s.grade ? " · " + total({ published: s.grade }) + "/100" : ""}</summary>
+          <summary>
+            Lần nộp {i + 1}
+            {s.grade ? " · " + total({ published: s.grade }) + "/100" : ""}
+          </summary>
           <Summary s={s} name={data.unitName} />
           {s.grade && summary(s.grade)}
         </details>
@@ -625,8 +861,15 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
               onChange={(e) => patch({ feedback: e.target.value })}
             />
           </label>
-          {[["strengths", "Điểm mạnh"], ["weaknesses", "Điểm yếu"], ["suggestions", "Đề xuất"]].map(([k, t]) => (
-            <label key={k}>{t}<textarea value={grade[k] || ""} onChange={(e) => patch({ [k]: e.target.value })} /></label>
+          {[
+            ["strengths", "Điểm mạnh"],
+            ["weaknesses", "Điểm yếu"],
+            ["suggestions", "Đề xuất"],
+          ].map(([k, t]) => (
+            <label key={k}>
+              {t}
+              <textarea value={grade[k] || ""} onChange={(e) => patch({ [k]: e.target.value })} />
+            </label>
           ))}
           {summary(grade)}
           <div className="row flex-wrap">
@@ -642,20 +885,35 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
             ))}
           </div>
           <h3>Lịch sử đánh giá</h3>
-          <Table heads="Lần|Hành động|Điểm|Người thực hiện|Thời gian|Từng tiêu chí" rows={data.history.map((r) => [...r, "—", "—", "—"].slice(0, 6))} />
+          <Table
+            heads="Lần|Hành động|Điểm|Người thực hiện|Thời gian|Từng tiêu chí"
+            rows={data.history.map((r) => [...r, "—", "—", "—"].slice(0, 6))}
+          />
           {(data.gradeVersions || []).length > 0 && (
             <details>
               <summary>Lịch sử phiên bản điểm ({data.gradeVersions.length})</summary>
               <Table
                 heads="Phiên bản|Trạng thái|Tổng điểm|Người chấm|Thời gian|Lý do điều chỉnh"
-                rows={data.gradeVersions.map((gv) => ["v" + gv.versionNo, gv.status, gv.total + "/100", gv.actor, new Date(gv.at).toLocaleString("vi-VN"), gv.reason || "—"])}
+                rows={data.gradeVersions.map((gv) => [
+                  "v" + gv.versionNo,
+                  gv.status,
+                  gv.total + "/100",
+                  gv.actor,
+                  new Date(gv.at).toLocaleString("vi-VN"),
+                  gv.reason || "—",
+                ])}
               />
             </details>
           )}
           {dialog && (
             <Modal
-              title={dialog === "Công bố điểm" && data.published ? "Điều chỉnh & công bố lại" : dialog}
-              close={() => { M(""); setCorrectionReason(""); }}
+              title={
+                dialog === "Công bố điểm" && data.published ? "Điều chỉnh & công bố lại" : dialog
+              }
+              close={() => {
+                M("");
+                setCorrectionReason("");
+              }}
             >
               <p>
                 {dialog === "Công bố điểm"
@@ -699,12 +957,18 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
                             at: new Date().toISOString(),
                             reason: isCorrection ? correctionReason.trim() : "Công bố lần đầu",
                           },
-                          ...prevVersions.map((gv) => (gv.status === "PUBLISHED" ? { ...gv, status: "SUPERSEDED" } : gv)),
+                          ...prevVersions.map((gv) =>
+                            gv.status === "PUBLISHED" ? { ...gv, status: "SUPERSEDED" } : gv,
+                          ),
                         ]
                       : prevVersions;
                   update({
                     draft: grade,
-                    ...(dialog === "Lưu nháp" ? { review: { status: "Đang chấm" } } : dialog === "Công bố điểm" ? { review: null } : {}),
+                    ...(dialog === "Lưu nháp"
+                      ? { review: { status: "Đang chấm" } }
+                      : dialog === "Công bố điểm"
+                        ? { review: null }
+                        : {}),
                     ...(dialog === "Công bố điểm"
                       ? { published: grade, private: null, gradeVersions: nextVersions }
                       : dialog === "Lưu nháp"

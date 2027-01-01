@@ -19,7 +19,6 @@ import {
   Plus,
   Maximize,
   Trash2,
-  CircleX,
   Play,
   Save,
   Send,
@@ -116,24 +115,11 @@ export const initial: EdGraph = {
   edges: [link(0, 1), link(1, 2)],
 };
 
-function MiniTemplatePreview({ items }: { items: string[] }) {
-  if (!items.length) return null;
-  return (
-    <div className="edTplPreview">
-      {items.map((label, i) => (
-        <span className="edTplBox" key={label + i}>
-          <strong>{label}</strong>
-          {i < items.length - 1 && <i>→</i>}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 export default function Editor({
   go,
   notify,
   save,
+  saved = true,
   draftKey,
   title,
   rename,
@@ -157,6 +143,8 @@ export default function Editor({
   onSaveSheets,
   onReportIssue,
   resourceBudget = RESOURCE_BUDGET,
+  targetP95 = 320,
+  targetComp = 99,
   rateFixed = false,
   renderSubmit,
   renderCompare,
@@ -164,6 +152,7 @@ export default function Editor({
   go: any;
   notify: (msg: string) => void;
   save: (ok: boolean, graph?: any, nextSheets?: EdSheet[]) => void;
+  saved?: boolean;
   draftKey: string;
   title: string;
   rename: (t: string) => void;
@@ -182,11 +171,13 @@ export default function Editor({
   versions?: string[];
   simRuns?: any[];
   allSnapshots?: any[];
-  onOpenProject?: (p: any) => void;
+  onOpenProject?: (p: any, current?: { graph: EdGraph; sheets: EdSheet[]; dirty: boolean }) => void;
   onSaveReport?: (projectId: any, text: string) => void;
   onSaveSheets?: (projectId: any, sheets: EdSheet[]) => void;
   onReportIssue?: (reason: string, sim: SimResult | null) => void;
   resourceBudget?: number;
+  targetP95?: number;
+  targetComp?: number;
   rateFixed?: boolean;
   renderSubmit?: (close: () => void) => any;
   renderCompare?: (close: () => void) => any;
@@ -197,7 +188,6 @@ export default function Editor({
     c.description,
     c.color,
   ]);
-  const typesInUse = components.map((c) => c.name);
   const available = (k: number) => components[k]?.enabled && !components[k].archived;
   const isClient = (k: number) => components[k]?.category === "Máy khách";
 
@@ -231,7 +221,12 @@ export default function Editor({
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   const [rightTab, setRightTab] = useState<"props" | "check" | "result" | "report">("props");
   const [simHistory, setSimHistory] = useState<SimResult[]>(() =>
-    (simRuns || []).filter((r) => Array.isArray(r?.nodeStats) && r.nodeStats.length > 0) as SimResult[],
+    (simRuns || []).filter(
+      (r) =>
+        Array.isArray(r?.nodeStats) &&
+        r.nodeStats.length > 0 &&
+        (r.projectId ? r.projectId === activeProject : !activeProjObj?.task || !r.task || r.task === activeProjObj.task),
+    ) as SimResult[],
   );
   const [reportBlocks, setReportBlocks] = useState<ReportBlock[]>(() =>
     parseReportBlocks(activeProjObj?.report),
@@ -507,8 +502,8 @@ export default function Editor({
     const runRate = rateFixed ? Number(scenario) || testRate : testRate;
     const result = runDetailedSim(graph, runRate, components, {
       duration: config.duration || 60,
-      targetP95: 320,
-      targetComp: 99,
+      targetP95,
+      targetComp,
       version: Math.max(1, version),
       sheetName: activeSheet.name,
     });
@@ -601,7 +596,18 @@ export default function Editor({
           <button type="button" className="edRunBtn" onClick={executeSimulation}>
             <Play size={14} fill="currentColor" /> Chạy mô phỏng
           </button>
-          <button type="button" onClick={() => (renderSubmit ? setOverlayModal("submit") : go("submit"))}>
+          <button
+            type="button"
+            onClick={() => {
+              if (!saved) {
+                save(true, graph, sheets);
+                try { localStorage.removeItem(draft); } catch {}
+                notify("Đã tự động lưu phiên bản trước khi nộp bài");
+              }
+              if (renderSubmit) setOverlayModal("submit");
+              else go("submit");
+            }}
+          >
             <Send size={14} /> Nộp bài
           </button>
           <IconBtn
@@ -636,7 +642,8 @@ export default function Editor({
                       setCollapsedProjects((prev) => ({ ...prev, [p.id]: !prev[p.id] }));
                     } else {
                       setCollapsedProjects((prev) => ({ ...prev, [p.id]: false }));
-                      onOpenProject?.(p);
+                      if (!saved) notify("Đã lưu tự động dự án hiện tại trước khi chuyển");
+                      onOpenProject?.(p, { graph, sheets, dirty: !saved });
                     }
                   }}
                   title={p.name}

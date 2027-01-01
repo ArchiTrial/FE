@@ -16,6 +16,7 @@ const TAGS = [
 ];
 
 const AVATAR_COLORS = ["#2246cf", "#0a7c72", "#0f7a44", "#8a5a00", "#c23b5a", "#6045e2"];
+// TODO(BE): Replace DEFAULT_PEER_AVG with real backend peer review aggregation.
 const DEFAULT_PEER_AVG = { contrib: 4.4, punctual: 4.0, collab: 4.4, skill: 4.4 };
 
 function initials(name: string) {
@@ -61,7 +62,12 @@ function RadarChart({
 
   return (
     <div className="peerRadarWrap">
-      <svg viewBox="0 0 280 256" className="peerRadar" role="img" aria-label="Biểu đồ đánh giá bốn tiêu chí">
+      <svg
+        viewBox="0 0 280 256"
+        className="peerRadar"
+        role="img"
+        aria-label="Biểu đồ đánh giá bốn tiêu chí"
+      >
         {[1, 2, 3, 4, 5].map((lv) => (
           <polygon
             key={lv}
@@ -73,7 +79,9 @@ function RadarChart({
         ))}
         {angles.map((_, i) => {
           const [x, y] = point(i, 5);
-          return <line key={i} x1={cx} y1={cy} x2={x} y2={y} stroke="var(--line)" strokeWidth="1" />;
+          return (
+            <line key={i} x1={cx} y1={cy} x2={x} y2={y} stroke="var(--line)" strokeWidth="1" />
+          );
         })}
         <polygon
           points={poly(peerVals)}
@@ -120,21 +128,36 @@ function RadarChart({
 export default function PeerReview({
   group,
   me,
+  reviewerKey = "@me",
   savedReviews = {},
   onSave,
   notify,
 }: {
   group: any;
   me: string;
+  reviewerKey?: string;
   savedReviews?: Record<string, any>;
-  onSave: (targetKey: string, review: { scores: Record<string, number>; tags: string[]; note: string; at: string }) => void;
+  onSave: (
+    targetKey: string,
+    review: { scores: Record<string, number>; tags: string[]; note: string; at: string },
+  ) => void;
   notify: (msg: string) => void;
 }) {
   const label = (n: string) => (n === "@me" ? me : n);
+  const storeKey = (n: string) => (n === "@me" ? me : n);
   const members: string[] = group.members || [];
-  const [selected, setSelected] = useState<string>("@me");
-  const currentTarget = members.includes(selected) ? selected : "@me";
-  const existing = savedReviews[currentTarget];
+  const isNested = (obj: any) =>
+    obj &&
+    typeof obj === "object" &&
+    Object.values(obj).some((v: any) => v && typeof v === "object" && !v.scores);
+  const myReviews: Record<string, any> = isNested(savedReviews)
+    ? savedReviews[reviewerKey] || {}
+    : {};
+  const selfMember = members.find((m) => label(m) === me) || "@me";
+  const [selected, setSelected] = useState<string>(selfMember);
+  const currentTarget = members.includes(selected) ? selected : selfMember;
+  const currentStoreKey = storeKey(currentTarget);
+  const existing = myReviews[currentStoreKey] || myReviews[currentTarget];
 
   const [scores, setScores] = useState<Record<string, number>>(existing?.scores || {});
   const [tags, setTags] = useState<string[]>(existing?.tags || []);
@@ -142,7 +165,7 @@ export default function PeerReview({
 
   const pickMember = (key: string) => {
     setSelected(key);
-    const rev = savedReviews[key];
+    const rev = myReviews[storeKey(key)] || myReviews[key];
     setScores(rev?.scores || {});
     setTags(rev?.tags || []);
     setNote(rev?.note || "");
@@ -155,29 +178,45 @@ export default function PeerReview({
   const filled = CRITERIA.every(([k]) => (scores[k] || 0) >= 1);
   const submit = () => {
     if (!filled) return;
-    onSave(currentTarget, { scores, tags, note: note.trim(), at: new Date().toISOString() });
+    onSave(currentStoreKey, { scores, tags, note: note.trim(), at: new Date().toISOString() });
     notify(
-      currentTarget === "@me"
+      currentTarget === selfMember
         ? "Đã lưu tự đánh giá của bạn"
         : `Đã lưu đánh giá cho ${label(currentTarget)}`,
     );
   };
 
-  const selfRating = savedReviews["@me"]?.scores;
+  const selfRating = (myReviews[me] || myReviews[selfMember])?.scores;
+  const incoming = isNested(savedReviews)
+    ? Object.entries<any>(savedReviews)
+        .filter(([rKey]) => rKey !== reviewerKey)
+        .map(([, map]) => map?.[me]?.scores || map?.[selfMember]?.scores)
+        .filter(Boolean)
+    : [];
+  const computedPeerAvg = incoming.length
+    ? Object.fromEntries(
+        CRITERIA.map(([k]) => [
+          k,
+          incoming.reduce((s, sc) => s + (Number(sc[k]) || 0), 0) / incoming.length,
+        ]),
+      )
+    : DEFAULT_PEER_AVG;
 
   return (
     <div className="peerGrid">
       <section className="box peerCard">
         <div>
           <h2>Đánh giá thành viên {group.name || group.id}</h2>
-          <p className="muted">Bấm sao, không cần gõ. Bạn bè chỉ thấy điểm trung bình, không biết ai chấm.</p>
+          <p className="muted">
+            Bấm sao, không cần gõ. Bạn bè chỉ thấy điểm trung bình, không biết ai chấm.
+          </p>
         </div>
 
         <div className="peerMembers" role="tablist" aria-label="Chọn thành viên đánh giá">
           {members.map((m, i) => {
-            const isMe = m === "@me";
+            const isMe = m === selfMember;
             const active = currentTarget === m;
-            const done = !!savedReviews[m];
+            const done = !!(myReviews[storeKey(m)] || myReviews[m]);
             const displayName = label(m);
             return (
               <button
@@ -188,7 +227,10 @@ export default function PeerReview({
                 className={"peerMemberPill " + (active ? "active" : "")}
                 onClick={() => pickMember(m)}
               >
-                <span className="peerAvatar" style={{ background: AVATAR_COLORS[i % AVATAR_COLORS.length] }}>
+                <span
+                  className="peerAvatar"
+                  style={{ background: AVATAR_COLORS[i % AVATAR_COLORS.length] }}
+                >
                   {initials(displayName)}
                 </span>
                 <span>{isMe ? "Bản thân" : shortName(displayName)}</span>
@@ -253,7 +295,12 @@ export default function PeerReview({
 
       <section className="box peerCard">
         <h2>Góc nhìn về bạn</h2>
-        <RadarChart peerAvg={DEFAULT_PEER_AVG} selfRating={selfRating} />
+        <RadarChart peerAvg={computedPeerAvg} selfRating={selfRating} />
+        <small className="muted">
+          {incoming.length
+            ? `Trung bình từ ${incoming.length} lượt đánh giá ẩn danh của thành viên trong nhóm.`
+            : "Chưa có thành viên khác đánh giá bạn (đường xanh đang hiển thị dữ liệu mẫu)."}
+        </small>
       </section>
     </div>
   );

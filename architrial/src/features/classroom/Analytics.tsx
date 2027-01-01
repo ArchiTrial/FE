@@ -1,4 +1,4 @@
-import { Grid, csv } from "@/features/admin/shared";
+import { Grid, csv } from "@/components/DataGrid";
 import "@/features/admin/admin.css";
 import { TriangleAlert, GitCompareArrows, Clock3, Activity } from "lucide-react";
 import { useState } from "react";
@@ -283,14 +283,38 @@ export default function Analytics({ compare, go, initial, role }) {
 }
 
 export function RunHistory({ go }) {
-  const rows = runs.map((id, k) => ({ id, k, design: designs[k], p95: values[k][1], flow: values[k][2], done: values[k][3], result: values[k][1] <= 300 && values[k][3] >= 95 ? "Đạt mục tiêu" : "Chưa đạt" }));
-  const heads = ["Run ID", "Phiên bản", "Kịch bản", "P95 (ms)", "Thông lượng (req/s)", "Hoàn tất (%)", "Kết quả"];
+  const rows = runs.map((id, k) => ({
+    id,
+    k,
+    design: designs[k],
+    p95: values[k][1],
+    flow: values[k][2],
+    done: values[k][3],
+    result: values[k][1] <= 300 && values[k][3] >= 95 ? "Đạt mục tiêu" : "Chưa đạt",
+  }));
+  const heads = [
+    "Run ID",
+    "Phiên bản",
+    "Kịch bản",
+    "P95 (ms)",
+    "Thông lượng (req/s)",
+    "Hoàn tất (%)",
+    "Kết quả",
+  ];
   const cells = (r) => [r.id, r.design, "Poisson, 600 giây", r.p95, r.flow, r.done, r.result];
   return (
     <div className="ad ad-grid">
       <h2>Lịch sử mô phỏng (dữ liệu mẫu)</h2>
       <button onClick={() => csv("lich-su-mo-phong", [heads, ...rows.map(cells)])}>Xuất CSV</button>
-      <Grid rows={rows} heads={heads.join("|")} search={(r) => r.id + " " + r.design} filters={{ result: ["Kết quả", ["Đạt mục tiêu", "Chưa đạt"]] }} sort={{ id: "Run ID", p95: "P95" }} cells={cells} open={(r) => go("run", r.k)} />
+      <Grid
+        rows={rows}
+        heads={heads.join("|")}
+        search={(r) => r.id + " " + r.design}
+        filters={{ result: ["Kết quả", ["Đạt mục tiêu", "Chưa đạt"]] }}
+        sort={{ id: "Run ID", p95: "P95" }}
+        cells={cells}
+        open={(r) => go("run", r.k)}
+      />
     </div>
   );
 }

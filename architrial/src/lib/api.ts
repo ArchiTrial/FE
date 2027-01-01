@@ -8,8 +8,12 @@ export type Key = "accounts" | "records" | "system" | "assignedClasses";
 export type Source = { load(): Promise<any>; save(value: any, all: any): Promise<void> };
 
 const local = (key: Key): Source => ({
-  async load() { return load()?.[key]; },
-  async save(_, all) { persist(all); },
+  async load() {
+    return load()?.[key];
+  },
+  async save(_, all) {
+    persist(all);
+  },
 });
 export const rest = (path: string, base = (import.meta as any).env.VITE_API_URL): Source => {
   const call = async (init?: RequestInit) => {
@@ -18,11 +22,24 @@ export const rest = (path: string, base = (import.meta as any).env.VITE_API_URL)
     return res;
   };
   return {
-    async load() { return (await call()).json(); },
-    async save(value) { await call({ method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) }); },
+    async load() {
+      return (await call()).json();
+    },
+    async save(value) {
+      await call({
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(value),
+      });
+    },
   };
 };
-export const sources: Record<Key, Source> = { accounts: local("accounts"), records: local("records"), system: local("system"), assignedClasses: local("assignedClasses") };
+export const sources: Record<Key, Source> = {
+  accounts: local("accounts"),
+  records: local("records"),
+  system: local("system"),
+  assignedClasses: local("assignedClasses"),
+};
 
 const keys = Object.keys(sources) as Key[];
 let last: any = {};

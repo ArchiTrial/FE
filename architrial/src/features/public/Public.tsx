@@ -451,7 +451,7 @@ function Auth({ page, go, accounts, policy,failed, signIn, register, P }) {
     if(signup&&!policy.registration)return F('Hệ thống đang tắt đăng ký.');
     if(!reset&&policy.maintenance&&user?.role!==2)return F(policy.message);
     if(signup&&id.trim()&&accounts.some(a=>a.studentId?.toLowerCase()===id.trim().toLowerCase()))return F('Mã sinh viên đã tồn tại.');
-    const key='architrial.attempts.'+mail,attempts=JSON.parse(localStorage.getItem(key)||'[0,0]');
+    const key='architrial.attempts.'+mail;let attempts=[0,0];try{const p=JSON.parse(localStorage.getItem(key)||'[0,0]');if(Array.isArray(p)&&p.length>=2)attempts=p}catch{}
     if(!signup&&!reset&&policy.lock&&attempts[0]>=policy.attempts&&Date.now()-attempts[1]<300000)return F('Tạm khóa đăng nhập trong 5 phút.');
     const issue=reset?'':signup?accountError(accounts,mail,password,true,policy.minLength):!(await matches(user,password))?'Email hoặc mật khẩu không đúng.':!user.active?'Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.':'';
     if(!reset&&!signup){if(issue){failed(user);localStorage.setItem(key,JSON.stringify([Date.now()-attempts[1]<300000?attempts[0]+1:1,Date.now()]))}else localStorage.removeItem(key)}

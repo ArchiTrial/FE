@@ -1,44 +1,55 @@
 import { total } from "./records";
-import Projects from "./Projects";
+import Projects from "@/features/student/Projects";
 import { RunHistory } from "./Analytics";
 import SimRuns from "./SimRuns";
 import Versions from "./Versions";
 import { Announcements, Ranking } from "./Extras";
-import Students, { roster } from "./Students";
-import Reports from "./Reports";
+import Students, { roster } from "@/features/instructor/Students";
+import Reports from "@/features/instructor/Reports";
 import { demos } from "@/lib/access";
-import Classes from "./Classes";
-import TeacherHome from "./TeacherHome";
+import Classes from "@/features/instructor/Classes";
+import TeacherHome from "@/features/instructor/TeacherHome";
 import { useState } from "react";
 import { LogIn, Users, ArrowLeft } from "lucide-react";
 import { Badge, Field, Metrics, Modal, Table, Tabs } from "@/components/ui";
 
-
 import Assignments from "./Assignments";
 import Groups, { GONE, seed as groupSeed } from "./Groups";
-import PeerReview from "./PeerReview";
+import PeerReview from "@/features/student/PeerReview";
 import { initial as defaultGraph } from "@/features/editor/Editor";
-import Rubrics, { rubricFor } from "./Rubrics";
+import Rubrics from "@/features/instructor/Rubrics";
 import Analytics, { runs } from "./Analytics";
-import Review from "./Cohort";
+import Review from "@/features/instructor/Cohort";
 export const classes = [
     ["SE1845", "Kiến trúc phần mềm"],
     ["SE1832", "Hệ thống phân tán"],
     ["SE1810", "Thiết kế phần mềm"],
   ],
   assignment = "Mô phỏng kiến trúc thương mại điện tử";
-const instructor = "ThS. Trần Đức Huy",
-  due = "23:59 · 24/06/2026";
+const instructor = "ThS. Trần Đức Huy";
 export default function Pages(props) {
-  const { page, role, data: d, update, go, notify, cls, classes, setClasses, account, openedClass = "", setOpenedClass } = props;
+  const {
+    page,
+    role,
+    data: d,
+    update,
+    go,
+    notify,
+    cls,
+    classes,
+    setClasses,
+    account,
+    openedClass = "",
+    setOpenedClass,
+    taskDetail = "",
+    setTaskDetail,
+  } = props;
   const [dialog, M] = useState(""),
     [text, T] = useState(""),
     [joinCode, setJoinCode] = useState(""),
-    [taskDetail, setTaskDetail] = useState(""),
     [pendingTask, setPendingTask] = useState<{ title: string; code: string } | null>(null),
     [projectName, setProjectName] = useState(""),
-    [projectErr, setProjectErr] = useState(""),
-    [scenario, U] = useState(d.scenario || String(props.rate)), [rubric, W] = useState(d.rubric || "P95 ≤ 300 ms, hoàn tất ≥ 95%");
+    [projectErr, setProjectErr] = useState("");
   const open = (t) => {
       M(t);
       T("");
@@ -49,7 +60,7 @@ export default function Pages(props) {
       </button>
     ),
     manage = (t) =>
-      role === 1 && (t!=="Tạo bài tập"||props.can("task",1)) ? (
+      role === 1 && (t !== "Tạo bài tập" || props.can("task", 1)) ? (
         <button onClick={() => (t === "Tạo bài tập" ? go("create") : open(t))}>{t}</button>
       ) : null;
   const members = (
@@ -61,8 +72,22 @@ export default function Pages(props) {
         {manage("Thêm thành viên")}
       </>
     ),
-    groups = <Groups d={d} role={role} update={update} notify={notify} can={props.can} code={cls[0]} hideRequests />,
-    designSnapshot = () => ({ versions: d.versions, versionMeta: d.versionMeta || {}, ...Object.fromEntries((d.versions || []).map((_, i) => ["v" + (i + 1), d["v" + (i + 1)]])) }),
+    groups = (
+      <Groups
+        d={d}
+        role={role}
+        update={update}
+        notify={notify}
+        can={props.can}
+        code={cls[0]}
+        hideRequests
+      />
+    ),
+    designSnapshot = () => ({
+      versions: d.versions,
+      versionMeta: d.versionMeta || {},
+      ...Object.fromEntries((d.versions || []).map((_, i) => ["v" + (i + 1), d["v" + (i + 1)]])),
+    }),
     startTask = (title: string, classCode?: string) => {
       const code = classCode && classCode !== "Tất cả lớp" ? classCode : cls[0];
       setProjectName("");
@@ -74,11 +99,26 @@ export default function Pages(props) {
       if (!pendingTask) return;
       const name = projectName.trim();
       if (!name) return setProjectErr("Vui lòng nhập tên dự án.");
-      const existingProjects = d.projects || [{ id: "PRJ-1", name: d.versions.at(-1).replace(/ v\d+$/, ""), task: d.task, classCode: cls[0], status: "Đang làm", created: d.versionMeta?.[0]?.at || "", updated: "", report: "" }];
+      const existingProjects = d.projects || [
+        {
+          id: "PRJ-1",
+          name: d.versions.at(-1).replace(/ v\d+$/, ""),
+          task: d.task,
+          classCode: cls[0],
+          status: "Đang làm",
+          created: d.versionMeta?.[0]?.at || "",
+          updated: "",
+          report: "",
+        },
+      ];
       if (existingProjects.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
         return setProjectErr("Tên dự án đã tồn tại.");
       }
-      if ((d.allSnapshots || []).some((s) => s.design?.replace(/ v\d+$/, "").toLowerCase() === name.toLowerCase())) {
+      if (
+        (d.allSnapshots || []).some(
+          (s) => s.design?.replace(/ v\d+$/, "").toLowerCase() === name.toLowerCase(),
+        )
+      ) {
         return setProjectErr("Tên này đã dùng trong bài nộp.");
       }
       const { title, code } = pendingTask;
@@ -107,7 +147,9 @@ export default function Pages(props) {
         activeProject: newId,
         editorKey: Date.now(),
         projects: [
-          ...existingProjects.map((x) => (x.id === activeId ? { ...x, design: designSnapshot() } : x)),
+          ...existingProjects.map((x) =>
+            x.id === activeId ? { ...x, design: designSnapshot() } : x,
+          ),
           newProj,
         ],
       };
@@ -118,9 +160,43 @@ export default function Pages(props) {
       setProjectErr("");
       notify(`Đã tạo dự án “${name}”`);
       go("editor");
-    },
-    tasks = <Assignments d={d} role={role} update={update} go={go} can={props.can} cls={page === "task" && role === 0 ? null : cls} classes={classes} onStart={role === 0 ? startTask : undefined} detailTitle={page === "task" ? taskDetail : ""} onOpenDetail={page === "task" ? setTaskDetail : undefined} components={props.components} resourceBudget={props.resourceBudget || 32} maxDuration={props.maxDuration || 3600} maxFileMb={props.maxFileMb || 10} scenarios={props.scenarios || []} aiEnabled={props.aiEnabled} aiConfig={props.aiConfig} aiTemplates={props.aiTemplates || []} trackAI={props.trackAI} account={account} notify={notify} />,
-    history = (
+    };
+  const instructorOf = (code?: string) => (code && d.classMeta?.[code]?.ownerName) || instructor;
+  const openTaskDetail = (title: string) => {
+    setTaskDetail?.(title);
+    if (title && page !== "task") go("task");
+  };
+  const tasks = (
+    <Assignments
+      d={d}
+      role={role}
+      update={update}
+      go={go}
+      can={props.can}
+      cls={page === "task" && role === 0 ? null : cls}
+      classes={classes}
+      onStart={role === 0 ? startTask : undefined}
+      detailTitle={page === "task" ? taskDetail : ""}
+      onOpenDetail={openTaskDetail}
+      onRenameTask={props.onRenameTask}
+      onViewSubmissions={(t) => {
+        go("submit");
+        props.setSubmitFilter?.({ q: t });
+      }}
+      components={props.components}
+      resourceBudget={props.resourceBudget || 32}
+      maxDuration={props.maxDuration || 3600}
+      maxFileMb={props.maxFileMb || 10}
+      scenarios={props.scenarios || []}
+      aiEnabled={props.aiEnabled}
+      aiConfig={props.aiConfig}
+      aiTemplates={props.aiTemplates || []}
+      trackAI={props.trackAI}
+      account={account}
+      notify={notify}
+    />
+  );
+  const history = (
       <Table
         heads="Mã lượt mô phỏng|Thiết kế|Trạng thái"
         rows={runs.slice(0, 2).map((r, i) => [r, d.versions[1 - i], <Badge>Hoàn tất</Badge>])}
@@ -129,8 +205,7 @@ export default function Pages(props) {
         }}
       />
     ),
-    rank = <Ranking data={d} update={update} role={role} classes={classes} account={account} />,
-    oldRank = <Ranking {...props} classes={classes} account={account} />;
+    rank = <Ranking data={d} update={update} role={role} classes={classes} account={account} />;
   const content = () => {
     switch (page) {
       case "projects":
@@ -150,23 +225,69 @@ export default function Pages(props) {
         return (
           <>
             <h1>Quản lý nhóm · {cls[0] || "Chưa có lớp"}</h1>
-            {cls[0] ? groups : (
+            {cls[0] ? (
+              groups
+            ) : (
               <div className="box stack">
                 <p>Chưa có lớp học nào. Hãy tạo lớp trước khi quản lý nhóm.</p>
-                <div className="row"><button className="primary" onClick={() => go("class")}>Mở Lớp học của tôi</button></div>
+                <div className="row">
+                  <button className="primary" onClick={() => go("class")}>
+                    Mở Lớp học của tôi
+                  </button>
+                </div>
               </div>
             )}
           </>
         );
       case "create":
-        return <Assignments d={d} role={role} update={update} go={go} can={props.can} classes={classes} components={props.components} resourceBudget={props.resourceBudget || 32} maxDuration={props.maxDuration || 3600} maxFileMb={props.maxFileMb || 10} scenarios={props.scenarios || []} aiEnabled={props.aiEnabled} aiConfig={props.aiConfig} aiTemplates={props.aiTemplates || []} trackAI={props.trackAI} account={account} notify={notify} creating />;
+        return (
+          <Assignments
+            d={d}
+            role={role}
+            update={update}
+            go={go}
+            can={props.can}
+            classes={classes}
+            onRenameTask={props.onRenameTask}
+            components={props.components}
+            resourceBudget={props.resourceBudget || 32}
+            maxDuration={props.maxDuration || 3600}
+            maxFileMb={props.maxFileMb || 10}
+            scenarios={props.scenarios || []}
+            aiEnabled={props.aiEnabled}
+            aiConfig={props.aiConfig}
+            aiTemplates={props.aiTemplates || []}
+            trackAI={props.trackAI}
+            account={account}
+            notify={notify}
+            creating
+          />
+        );
       case "reports":
         return role === 1 ? <Reports data={d} classes={classes} /> : null;
       case "assistant":
         return <Review {...props} />;
       case "run":
       case "compare":
-        return <><h1>{page === "compare" ? "So sánh lượt chạy" : "Lượt mô phỏng"}</h1><SimRuns list={d.simRuns} compare={page === "compare"} save={(simRuns) => update({ simRuns })} /><h2>Dữ liệu mẫu</h2><Analytics key={d.run || 0} compare={page === "compare"} go={go} initial={d.run || 0} role={role} />{page === "run" && <RunHistory go={go} />}</>;
+        return (
+          <>
+            <h1>{page === "compare" ? "So sánh lượt chạy" : "Lượt mô phỏng"}</h1>
+            <SimRuns
+              list={d.simRuns}
+              compare={page === "compare"}
+              save={(simRuns) => update({ simRuns })}
+            />
+            <h2>Dữ liệu mẫu</h2>
+            <Analytics
+              key={d.run || 0}
+              compare={page === "compare"}
+              go={go}
+              initial={d.run || 0}
+              role={role}
+            />
+            {page === "run" && <RunHistory go={go} />}
+          </>
+        );
       case "rubrics":
         return role === 1 ? (
           <>
@@ -182,66 +303,172 @@ export default function Pages(props) {
         return rank;
       case "home":
         if (role === 1)
-          return <TeacherHome {...props} data={d} Metrics={Metrics} extra={manage("Tạo lớp học")} />;
+          return (
+            <TeacherHome {...props} data={d} Metrics={Metrics} extra={manage("Tạo lớp học")} />
+          );
         {
           const sent = new Set((d.allSnapshots || []).map((s) => s.task));
-          const codes = ["Tất cả lớp", "", ...classes.map((c) => c[0])];
+          const codes = classes.length ? ["Tất cả lớp", "", ...classes.map((c) => c[0])] : [];
           const todo = d.assignments
-            .map((title) => ({ due: "2026-06-24T23:59", status: "Đã công bố", classCode: "", ...d.meta?.[title], title }))
-            .filter((t) => t.status === "Đã công bố" && codes.includes(t.classCode) && !sent.has(t.title))
-            .sort((a, b) => a.due.localeCompare(b.due));
-          const scores = Object.values<any>(d.grading || {}).map(total).filter((x) => x !== null) as number[];
+            .map((title) => ({ status: "Đã công bố", classCode: "", ...d.meta?.[title], title }))
+            .filter(
+              (t) => t.status === "Đã công bố" && codes.includes(t.classCode) && !sent.has(t.title),
+            )
+            .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
+          const scores = Object.values<any>(d.grading || {})
+            .map(total)
+            .filter((x) => x !== null) as number[];
           const done = (d.simRuns || []).filter((r) => !r.error && !r.cancelled);
-          const news = (d.notices || []).filter((n) => n.status === "Đã công bố" && new Date(n.at) <= new Date() && codes.includes(n.code) && ["Toàn lớp", d.myGroup].includes(n.target));
-          const left = (due) => { const days = Math.ceil((+new Date(due) - Date.now()) / 86400000); return days < 0 ? "Quá hạn " + -days + " ngày" : "Còn " + days + " ngày"; };
+          const mineInClass = (code) =>
+            d.groups.find((id) => {
+              const g = { ...groupSeed[id], ...d.groupMeta?.[id] };
+              return (
+                (g.classCode || "SE1845") === code &&
+                g.status !== GONE &&
+                g.members?.includes("@me")
+              );
+            });
+          const news = (d.notices || []).filter(
+            (n) =>
+              n.status === "Đã công bố" &&
+              new Date(n.at) <= new Date() &&
+              codes.includes(n.code) &&
+              ["Toàn lớp", mineInClass(n.code)].includes(n.target),
+          );
+          const left = (t) => {
+            if (t.dueMode === "days" && !t.start)
+              return `Chưa bắt đầu (${t.durationDays || 7} ngày)`;
+            if (!t.due) return "Chưa đặt hạn";
+            const days = Math.ceil((+new Date(t.due) - Date.now()) / 86400000);
+            return days < 0 ? "Quá hạn " + -days + " ngày" : "Còn " + days + " ngày";
+          };
+          const hasRanking =
+            !!classes.length &&
+            Object.values<any>(d.ranking?.snapshots || {}).some(
+              (s) =>
+                s?.published &&
+                (s.code
+                  ? classes.some((c) => c[0] === s.code)
+                  : s.classCodes?.some((cc) => classes.some((c) => c[0] === cc))),
+            );
           return (
             <>
               <div className="row justify-between">
                 <h1>Xin chào, {account.name.split(" ").slice(-2).join(" ")}</h1>
                 {button("Tiếp tục thiết kế", "editor")}
               </div>
-              <Metrics items={[["Lớp đang học", classes.length], ["Bài tập chờ nộp", todo.length], ["Bài đã nộp", sent.size], ["Lượt mô phỏng hoàn tất", done.length], ["Điểm trung bình", scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : "—"]]} />
+              <Metrics
+                items={[
+                  ["Lớp đang học", classes.length],
+                  ["Bài tập chờ nộp", todo.length],
+                  ["Bài đã nộp", sent.size],
+                  ["Lượt mô phỏng hoàn tất", done.length],
+                  [
+                    "Điểm trung bình",
+                    scores.length
+                      ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+                      : "—",
+                  ],
+                ]}
+              />
               <div className="pair">
                 <div className="box stack">
                   <h2>Hạn nộp</h2>
-                  {todo.length ? todo.map((t) => <button className="whitespace-normal text-left h-auto py-2 justify-start w-full" key={t.title} onClick={() => { update({ task: t.title }); go("task"); }}>{t.title}: {left(t.due)}</button>) : <p>Không còn bài chờ nộp.</p>}
+                  {todo.length ? (
+                    todo.map((t) => (
+                      <button
+                        className="whitespace-normal text-left h-auto py-2 justify-start w-full"
+                        key={t.title}
+                        onClick={() => {
+                          update({ task: t.title });
+                          openTaskDetail(t.title);
+                        }}
+                      >
+                        {t.title}: {left(t)}
+                      </button>
+                    ))
+                  ) : (
+                    <p>Không còn bài chờ nộp.</p>
+                  )}
                 </div>
                 <div className="box stack">
                   <h2>Nhóm của tôi</h2>
-                  <p>{d.myGroup ? (d.groupMeta?.[d.myGroup]?.name || d.myGroup) + " · " + d.versions.at(-1) : "Bạn chưa có nhóm."}</p>
+                  <p>
+                    {d.myGroup
+                      ? (d.groupMeta?.[d.myGroup]?.name || d.myGroup) + " · " + d.versions.at(-1)
+                      : "Bạn chưa có nhóm."}
+                  </p>
                   <button onClick={() => go("group")}>Mở không gian nhóm</button>
                 </div>
               </div>
               <h2>Lớp học</h2>
-              <Table heads="Mã lớp|Tên lớp|Giảng viên" rows={classes.map((c) => [...c, instructor])} open={(i) => { update({ class: i }); go("class"); setOpenedClass?.(classes[i][0]); }} />
+              <Table
+                heads="Mã lớp|Tên lớp|Giảng viên"
+                rows={classes.map((c) => [...c, instructorOf(c[0])])}
+                open={(i) => {
+                  update({ class: i });
+                  go("class");
+                  setOpenedClass?.(classes[i][0]);
+                }}
+              />
               <h2>Mô phỏng gần đây</h2>
-              {done.length ? <Table heads="Mã lượt|Thiết kế|P95" rows={done.slice(0, 3).map((r) => [r.id, r.design, r.p95 + " ms"])} open={() => go("run")} /> : <p>Chưa có lượt mô phỏng.</p>}
+              {done.length ? (
+                <Table
+                  heads="Mã lượt|Thiết kế|P95"
+                  rows={done.slice(0, 3).map((r) => [r.id, r.design, r.p95 + " ms"])}
+                  open={() => go("run")}
+                />
+              ) : (
+                <p>Chưa có lượt mô phỏng.</p>
+              )}
               <h2>Thông báo gần đây</h2>
-              {news.slice(0, 3).map((n) => <p key={n.id}>{n.title}</p>)}
-              {d.ranking?.published && <p>Bảng xếp hạng đã được công bố.</p>}
-              {!news.length && !d.ranking?.published && <p>Chưa có thông báo.</p>}
+              {news.slice(0, 3).map((n) => (
+                <p key={n.id}>{n.title}</p>
+              ))}
+              {hasRanking && <p>Bảng xếp hạng đã được công bố.</p>}
+              {!news.length && !hasRanking && <p>Chưa có thông báo.</p>}
             </>
           );
         }
       case "class":
         if (role === 1) return <Classes {...props} data={d} />;
-        if (!openedClass) {
+        if (!openedClass || !cls[0] || !classes.some((c) => c[0] === openedClass)) {
+          // TODO(BE): Replace demo student roster seed with backend class enrollment API.
           const allRoster = roster({ ...d, members: [demos[0].name] }, props.all);
           const submitJoin = (e) => {
             e.preventDefault();
             const code = joinCode.trim().toUpperCase();
             if (!code) return;
-            const hit = props.all.find(([c]) => code === String(d.classMeta?.[c]?.enrollCode || c + "-JOIN").toUpperCase());
+            const hit = props.all.find(
+              ([c]) => code === String(d.classMeta?.[c]?.enrollCode || c + "-JOIN").toUpperCase(),
+            );
             if (!hit) return notify("Mã mời không đúng");
             const cm = d.classMeta?.[hit[0]] || {};
-            if (cm.enrollExpires && new Date(cm.enrollExpires + "T23:59:59") < new Date()) return notify("Mã mời đã hết hạn");
-            if (cm.enrollMax && (cm.enrollUsed || 0) >= cm.enrollMax) return notify("Mã mời đã hết lượt sử dụng");
+            if (cm.enrollExpires && new Date(cm.enrollExpires + "T23:59:59") < new Date())
+              return notify("Mã mời đã hết hạn");
+            if (cm.enrollMax && (cm.enrollUsed || 0) >= cm.enrollMax)
+              return notify("Mã mời đã hết lượt sử dụng");
             if (classes.some((c) => c[0] === hit[0])) return notify("Bạn đã ở trong lớp này");
             update({
               joinedCodes: [...(d.joinedCodes || []), hit[0]],
               class: classes.length,
-              classMeta: { ...d.classMeta, [hit[0]]: { ...cm, enrollUsed: (cm.enrollUsed || 0) + 1 } },
-              enrollments: [...allRoster, { id: "E-" + account.id + hit[0], name: account.name, sid: account.studentId || "", email: account.email, code: hit[0], date: new Date().toISOString().slice(0, 10), status: "Đang học", note: "" }],
+              classMeta: {
+                ...d.classMeta,
+                [hit[0]]: { ...cm, enrollUsed: (cm.enrollUsed || 0) + 1 },
+              },
+              enrollments: [
+                ...allRoster,
+                {
+                  id: "E-" + account.id + hit[0],
+                  name: account.name,
+                  sid: account.studentId || "",
+                  email: account.email,
+                  code: hit[0],
+                  date: new Date().toISOString().slice(0, 10),
+                  status: "Đang học",
+                  note: "",
+                },
+              ],
             });
             setJoinCode("");
             notify("Đã tham gia " + hit[0]);
@@ -260,14 +487,32 @@ export default function Pages(props) {
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value)}
                 />
-                <button className="classJoinBtn" disabled={!joinCode.trim()}>Vào lớp</button>
+                <button className="classJoinBtn" disabled={!joinCode.trim()}>
+                  Vào lớp
+                </button>
               </form>
               <div className="classCardGrid">
+                {!classes.length && (
+                  <div className="box stack" style={{ gridColumn: "1 / -1" }}>
+                    <p>
+                      Bạn chưa tham gia lớp học nào. Nhập mã mời ở thanh phía trên (ví dụ:{" "}
+                      <strong>SE1845-JOIN</strong>) để tham gia lớp.
+                    </p>
+                  </div>
+                )}
                 {classes.map((c, i) => {
                   const meta = d.classMeta?.[c[0]];
-                  const term = meta?.semester ? `${meta.semester} ${meta.year || "2026"}` : "Hè 2026";
-                  const studentCount = allRoster.filter((e) => e.code === c[0] && e.status === "Đang học").length;
-                  const groupCount = d.groups.filter((id) => (d.groupMeta?.[id]?.classCode || "SE1845") === c[0] && ({ ...groupSeed[id], ...d.groupMeta?.[id] }).status !== GONE).length;
+                  const term = meta?.semester
+                    ? `${meta.semester} ${meta.year || "2026"}`
+                    : "Summer 2026";
+                  const studentCount = allRoster.filter(
+                    (e) => e.code === c[0] && e.status === "Đang học",
+                  ).length;
+                  const groupCount = d.groups.filter(
+                    (id) =>
+                      (d.groupMeta?.[id]?.classCode || "SE1845") === c[0] &&
+                      { ...groupSeed[id], ...d.groupMeta?.[id] }.status !== GONE,
+                  ).length;
                   return (
                     <article className="classCard" key={c[0]}>
                       <Badge tone="brand">{c[0]}</Badge>
@@ -296,17 +541,22 @@ export default function Pages(props) {
         }
         {
           const meta = d.classMeta?.[cls[0]];
-          const term = meta?.semester ? `${meta.semester} ${meta.year || "2026"}` : "Học kỳ hè 2026";
+          const term = meta?.semester ? `${meta.semester} ${meta.year || "2026"}` : "Summer 2026";
           return (
             <>
               <div className="row flex-wrap">
-                <button onClick={() => setOpenedClass?.("")}><ArrowLeft size={15} />Quay lại danh sách lớp</button>
+                <button onClick={() => setOpenedClass?.("")}>
+                  <ArrowLeft size={15} />
+                  Quay lại danh sách lớp
+                </button>
               </div>
               <div>
                 <h1>
                   {cls[1]} · {cls[0]}
                 </h1>
-                <p>{instructor} · {term}</p>
+                <p>
+                  {instructorOf(cls[0])} · {term}
+                </p>
               </div>
               <Tabs items={["Tổng quan", "Thành viên", "Nhóm", "Bài tập"]}>
                 <>
@@ -326,9 +576,34 @@ export default function Pages(props) {
           );
         }
       case "group": {
-        const myGroupObj = role === 0 && d.myGroup
-          ? { id: d.myGroup, name: d.myGroup, members: [], leader: "", max: 5, status: "Đang mở", ...groupSeed[d.myGroup], ...d.groupMeta?.[d.myGroup] }
-          : null;
+        if (role === 0 && !cls[0]) {
+          return (
+            <>
+              <h1>Nhóm của tôi</h1>
+              <div className="box stack">
+                <p>Bạn chưa tham gia lớp học nào nên chưa thể tạo hoặc tham gia nhóm.</p>
+                <div className="row">
+                  <button className="primary" onClick={() => go("class")}>
+                    Tham gia lớp học
+                  </button>
+                </div>
+              </div>
+            </>
+          );
+        }
+        const myGroupObj =
+          role === 0 && d.myGroup
+            ? {
+                id: d.myGroup,
+                name: d.myGroup,
+                members: [],
+                leader: "",
+                max: 5,
+                status: "Đang mở",
+                ...groupSeed[d.myGroup],
+                ...d.groupMeta?.[d.myGroup],
+              }
+            : null;
         return (
           <>
             <div className="row justify-between">
@@ -337,22 +612,42 @@ export default function Pages(props) {
             </div>
             <Tabs items={["Nhóm", "Thiết kế", "Lịch sử phiên bản", "Mô phỏng"]}>
               <div className="stack">
-                <Groups d={d} role={role} update={update} notify={notify} can={props.can} code={cls[0]} onlyMine={role === 0} hideRequests={role === 0} go={go} />
+                <Groups
+                  d={d}
+                  role={role}
+                  update={update}
+                  notify={notify}
+                  can={props.can}
+                  code={cls[0]}
+                  onlyMine={role === 0}
+                  hideRequests={role === 0}
+                  go={go}
+                />
                 {role === 0 && myGroupObj && (
                   <PeerReview
                     group={myGroupObj}
                     me={d.members[0]}
+                    reviewerKey={account?.id || d.members[0]}
                     savedReviews={myGroupObj.peerReviews || {}}
                     notify={notify}
                     onSave={(targetKey, review) => {
+                      const rKey = account?.id || d.members[0];
+                      const prev = d.groupMeta?.[myGroupObj.id]?.peerReviews || {};
+                      const isNested = Object.values(prev).some(
+                        (v: any) => v && typeof v === "object" && !v.scores,
+                      );
+                      const nested = isNested ? prev : {};
                       update({
                         groupMeta: {
                           ...d.groupMeta,
                           [myGroupObj.id]: {
                             ...d.groupMeta?.[myGroupObj.id],
                             peerReviews: {
-                              ...(d.groupMeta?.[myGroupObj.id]?.peerReviews || {}),
-                              [targetKey]: review,
+                              ...nested,
+                              [rKey]: {
+                                ...(nested[rKey] || {}),
+                                [targetKey]: review,
+                              },
                             },
                           },
                         },
@@ -400,9 +695,15 @@ export default function Pages(props) {
             />
             <Field label="Lớp" value={pendingTask.code} readOnly disabled />
             <Field label="Bài tập" value={pendingTask.title} readOnly disabled />
-            {projectErr && <p className="red" role="alert">{projectErr}</p>}
+            {projectErr && (
+              <p className="red" role="alert">
+                {projectErr}
+              </p>
+            )}
             <div className="row justify-end">
-              <button type="button" onClick={() => setPendingTask(null)}>Hủy</button>
+              <button type="button" onClick={() => setPendingTask(null)}>
+                Hủy
+              </button>
               <button className="primary">Tạo dự án</button>
             </div>
           </form>
@@ -423,7 +724,8 @@ export default function Pages(props) {
               if (dialog === "Tạo lớp học") {
                 const used = new Set((props.all || classes).map((c) => c[0]));
                 let code = "SE" + (1845 + (props.all || classes).length);
-                for (let n = 1; used.has(code); n++) code = "SE" + (1845 + (props.all || classes).length + n);
+                for (let n = 1; used.has(code); n++)
+                  code = "SE" + (1845 + (props.all || classes).length + n);
                 setClasses([...classes, [code, text.trim()]]);
                 update({
                   class: classes.length,

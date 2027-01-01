@@ -97,12 +97,12 @@ export type Account = {
   active: boolean;
   studentId?: string;
   department?: string;
-  status?:string;
+  status?: string;
   invited?: boolean;
-  passwordAt?:string;
-  session?:string;
-  updated?:string;
-  by?:string;
+  passwordAt?: string;
+  session?: string;
+  updated?: string;
+  by?: string;
 };
 export const demos: Account[] = scopes.map((scope, role) => ({
   id: scope,
@@ -139,11 +139,17 @@ export function accountError(
   email: string,
   password: string,
   registration: boolean,
-  min=8,
+  min = 8,
 ) {
-  if (!/^\S+@[^\s@]+\.[^\s@]+$/.test(email) || email.split("@").length !== 2)
+  const mail = String(email || "")
+    .trim()
+    .toLowerCase();
+  if (
+    !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(mail) ||
+    mail !== String(email || "").toLowerCase()
+  )
     return "Địa chỉ email không hợp lệ.";
-  const account = accounts.find((a) => a.email === email);
+  const account = accounts.find((a) => a.email?.toLowerCase() === mail);
   if (registration) {
     if (account) return "Email này đã được sử dụng. Vui lòng đăng nhập.";
     if (
@@ -158,7 +164,21 @@ export function accountError(
   return "";
 }
 // Demo credentials stay in the fixture. Persist only salted verifiers for user-entered passwords.
-export async function verifier(password:string,salt:string=crypto.randomUUID()){
- const bytes=new TextEncoder();const key=await crypto.subtle.importKey('raw',bytes.encode(password),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytes.encode(salt),iterations:600000},key,256);return salt+':'+btoa(String.fromCharCode(...new Uint8Array(bits)))
+export async function verifier(password: string, salt: string = crypto.randomUUID()) {
+  const bytes = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", bytes.encode(password), "PBKDF2", false, [
+    "deriveBits",
+  ]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: bytes.encode(salt), iterations: 600000 },
+    key,
+    256,
+  );
+  return salt + ":" + btoa(String.fromCharCode(...new Uint8Array(bits)));
 }
-export async function matches(user:Account|undefined,password:string){if(!user?.password)return false;return user.password.includes(':')?await verifier(password,user.password.split(':')[0])===user.password:user.password===password}
+export async function matches(user: Account | undefined, password: string) {
+  if (!user?.password) return false;
+  return user.password.includes(":")
+    ? (await verifier(password, user.password.split(":")[0])) === user.password
+    : user.password === password;
+}
