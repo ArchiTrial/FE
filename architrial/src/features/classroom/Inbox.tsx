@@ -19,10 +19,10 @@ export function buildInbox(base, data, role, prefs, can) {
     });
     (data.groupRequests || []).forEach((r) => {
       if (r.who !== "@me") return;
-      if (r.type === "invite" && r.status === "Đang chờ") extra.push(["system", "groups", "Lời mời vào nhóm " + r.group, r.id]);
-      if (r.type === "join" && ["Đã chấp nhận", "Đã từ chối"].includes(r.status)) extra.push(["system", "groups", "Yêu cầu vào nhóm " + r.group + ": " + r.status, r.id]);
+      if (r.type === "invite" && r.status === "Đang chờ") extra.push(["system", "group", "Lời mời vào nhóm " + r.group, r.id, r]);
+      if (r.type === "join" && ["Đã chấp nhận", "Đã từ chối"].includes(r.status)) extra.push(["system", "group", "Yêu cầu vào nhóm " + r.group + ": " + r.status, r.id]);
     });
-    (data.events || []).forEach((e) => extra.push(["system", e.dest, e.label, e.at]));
+    (data.events || []).forEach((e) => extra.push(["system", e.dest === "groups" ? "group" : e.dest, e.label, e.at]));
     if (data.ranking?.published) extra.push(["grades", "rank", "Bảng xếp hạng đã được công bố"]);
     Object.entries<any>(data.grading || {}).forEach(([task, g]) => {
       if (g.review?.status === "Cần chỉnh sửa") extra.push(["submissions", "submit", "Yêu cầu chỉnh sửa: " + task, g.review.note]);
@@ -32,7 +32,7 @@ export function buildInbox(base, data, role, prefs, can) {
   if (role === 1)
     (data.groupRequests || []).forEach((r) => { if (r.type === "join" && r.status === "Đang chờ") extra.push(["system", "groups", "Yêu cầu vào nhóm " + r.group + " đang chờ duyệt", r.id]); });
   const stamp = { submissions: (data.snapshots || []).length, grades: JSON.stringify(Object.values<any>(data.grading || {}).map((g) => g.published)) };
-  return [...base, ...extra.filter(([k, dest]) => prefs.alerts?.[k] !== false && can(dest))].map(([kind, dest, label, mark]) => ({ id: [kind, label, mark ?? stamp[kind] ?? ""].join("|"), kind, dest, label }));
+  return [...base, ...extra.filter(([k, dest]) => prefs.alerts?.[k] !== false && can(dest))].map(([kind, dest, label, mark, invite]) => ({ id: [kind, label, mark ?? stamp[kind] ?? ""].join("|"), kind, dest, label, invite }));
 }
 
 const tone = (label) => {
@@ -40,7 +40,7 @@ const tone = (label) => {
   return c ? { color: c, borderColor: c, background: `color-mix(in srgb, ${c} 12%, transparent)` } : undefined;
 };
 
-export default function Inbox({ items, state, save, go }) {
+export default function Inbox({ items, state, save, go, onAnswerInvite }: any) {
   const [kind, setKind] = useState("");
   const unread = items.filter((n) => !state.read.includes(n.id));
   const read = (ids) => save({ ...state, read: [...new Set([...state.read, ...ids])] });
@@ -57,14 +57,22 @@ export default function Inbox({ items, state, save, go }) {
       </div>
       {!rows.length && <p>Không có thông báo.</p>}
       {rows.map((n) => (
-        <div className="row" key={n.id}>
-          <button className="whitespace-normal h-auto min-h-10 flex-1 text-left" style={tone(n.label)} onClick={() => { read([n.id]); go(n.dest); }}>
-            {state.read.includes(n.id) ? n.label : <strong>{n.label} (mới)</strong>}
-          </button>
-          <button className="shrink-0" onClick={() => (state.read.includes(n.id) ? save({ ...state, read: state.read.filter((x) => x !== n.id) }) : read([n.id]))}>
-            {state.read.includes(n.id) ? "Chưa đọc" : "Đã đọc"}
-          </button>
-          <button className="danger" onClick={() => save({ ...state, gone: [...state.gone, n.id] })}>Xóa</button>
+        <div className="stack" key={n.id} style={{ gap: 6 }}>
+          <div className="row">
+            <button className="whitespace-normal h-auto min-h-10 flex-1 text-left" style={tone(n.label)} onClick={() => { read([n.id]); go(n.dest); }}>
+              {state.read.includes(n.id) ? n.label : <strong>{n.label} (mới)</strong>}
+            </button>
+            <button className="shrink-0" onClick={() => (state.read.includes(n.id) ? save({ ...state, read: state.read.filter((x) => x !== n.id) }) : read([n.id]))}>
+              {state.read.includes(n.id) ? "Chưa đọc" : "Đã đọc"}
+            </button>
+            <button className="danger" onClick={() => save({ ...state, gone: [...state.gone, n.id] })}>Xóa</button>
+          </div>
+          {n.invite && onAnswerInvite && (
+            <div className="row justify-end" style={{ gap: 6 }}>
+              <button className="primary" onClick={() => { onAnswerInvite(n.invite, "Đã chấp nhận"); read([n.id]); }}>Chấp nhận lời mời</button>
+              <button onClick={() => { onAnswerInvite(n.invite, "Đã từ chối"); read([n.id]); }}>Từ chối</button>
+            </div>
+          )}
         </div>
       ))}
     </div>

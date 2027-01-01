@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { X, ChevronRight } from "lucide-react";
-export function Logo() {
+export function Logo({ label = "ArchiTrial" }: { label?: string }) {
   return (
     <div className="logo flex items-center gap-2">
       <svg width="32" height="34" viewBox="0 0 32 34" fill="currentColor">
         <path d="M16 1 31 9 16 17 1 9Z M1 13l15 8 15-8v5l-15 8-15-8z M1 22l15 8 15-8v4L16 34 1 26z" />
       </svg>
-      ArchiTrial
+      {label || "ArchiTrial"}
     </div>
   );
 }
@@ -69,7 +69,7 @@ export function Tabs({ items, children }: any) {
     </>
   );
 }
-export function Table({ heads, rows, open }: any) {
+export function Table({ heads, rows, open, rowClass }: any) {
   return (
     <div className="tablewrap">
       <table>
@@ -85,7 +85,11 @@ export function Table({ heads, rows, open }: any) {
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i} onClick={() => open?.(i)} className={open ? "click" : ""}>
+            <tr
+              key={i}
+              onClick={() => open?.(i)}
+              className={[open ? "click" : "", rowClass?.(i) || ""].filter(Boolean).join(" ") || undefined}
+            >
               {r.map((x, j) => (
                 <td key={j}>{x}</td>
               ))}

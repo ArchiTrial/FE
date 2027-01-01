@@ -10,13 +10,29 @@ const designOf = (d) => ({ versions: d.versions, versionMeta: d.versionMeta || {
 
 // Dự án đang mở dùng versions/v1…vn của bản ghi; dự án khác cất thiết kế trong project.design.
 export default function Projects({ data: d, update, go, notify, can, cls, classes, saved }) {
-  const [sel, setSel] = useState(""), [form, setForm] = useState<any>(null), [del, setDel] = useState(false);
+  const [sel, setSel] = useState(""), [diagramIdx, setDiagramIdx] = useState(0), [form, setForm] = useState<any>(null), [del, setDel] = useState(false);
   const projects = d.projects || [{ id: "PRJ-1", name: d.versions.at(-1).replace(/ v\d+$/, ""), task: d.task, classCode: cls[0], status: LIVE, created: d.versionMeta?.[0]?.at || "", updated: "" }];
   const active = d.activeProject || projects[0].id;
   const designFor = (p) => (p.id === active ? designOf(d) : p.design);
+  const diagramsOf = (p) => {
+    const x = designFor(p);
+    if (p.sheets?.length >= 2) {
+      return p.sheets.map((s) => ({ key: s.id, label: s.name, graph: s.graph || { nodes: [], edges: [] } }));
+    }
+    if (x?.versions?.length >= 2) {
+      return x.versions.map((name, i) => ({ key: "v" + (i + 1), label: name, graph: x["v" + (i + 1)] || initial }));
+    }
+    if (p.sheets?.length === 1) {
+      return p.sheets.map((s) => ({ key: s.id, label: s.name, graph: s.graph || { nodes: [], edges: [] } }));
+    }
+    return (x?.versions || []).map((name, i) => ({ key: "v" + (i + 1), label: name, graph: x["v" + (i + 1)] || initial }));
+  };
   const latest = (p) => { const x = designFor(p); return x["v" + x.versions.length] || initial; };
-  const rows = projects.map((p) => ({ ...p, count: designFor(p).versions.length, locked: designFor(p).versions.some((v) => (d.allSnapshots || []).some((s) => s.design === v)) }));
+  const rows = projects.map((p) => ({ ...p, count: designFor(p).versions.length, diagramCount: diagramsOf(p).length, locked: designFor(p).versions.some((v) => (d.allSnapshots || []).some((s) => s.design === v)) }));
   const item = rows.find((p) => p.id === sel);
+  const itemDiagrams = item ? diagramsOf(item) : [];
+  const safeDiagramIdx = itemDiagrams.length ? Math.min(diagramIdx, itemDiagrams.length - 1) : 0;
+  const currentDiagram = itemDiagrams[safeDiagramIdx] || { key: "empty", label: "", graph: { nodes: [], edges: [] } };
   // Luôn ghi kèm versions để thiết kế dùng chung của nhóm được khởi tạo đúng
   const put = (list) => update({ projects: list, activeProject: active, versions: d.versions });
   const patch = (id, p) => put(projects.map((x) => (x.id === id ? { ...x, ...p, updated: new Date().toISOString() } : x)));
@@ -24,7 +40,7 @@ export default function Projects({ data: d, update, go, notify, can, cls, classe
   function open(p) {
     if (p.id !== active) {
       if (!saved) return notify("Hãy lưu thiết kế đang mở trước khi đổi dự án");
-      const next = p.design, change: any = { versions: next.versions, versionMeta: next.versionMeta, activeProject: p.id, editorKey: Date.now() };
+      const next = p.design, change: any = { task: p.task || d.task, versions: next.versions, versionMeta: next.versionMeta, activeProject: p.id, editorKey: Date.now() };
       for (let i = 1; i <= Math.max(d.versions.length, next.versions.length); i++) change["v" + i] = next["v" + i];
       change.projects = projects.map((x) => (x.id === active ? { ...x, design: designOf(d) } : x.id === p.id ? { ...x, design: undefined } : x));
       update(change);
@@ -63,12 +79,39 @@ export default function Projects({ data: d, update, go, notify, can, cls, classe
         filters={{ classCode: ["Lớp", codes], task: ["Bài tập", d.assignments], status: ["Trạng thái", [LIVE, OLD]] }}
         sort={{ updated: "Sửa gần nhất", name: "Tên dự án" }}
         cells={(p) => [p.name + (p.id === active ? " (đang mở)" : ""), p.classCode, p.task, p.count, date(p.updated), <Flag value={p.status} />]}
-        open={(p) => setSel(p.id)}
+        open={(p) => {
+          const list = diagramsOf(p);
+          const idx = p.activeSheetId ? list.findIndex((x) => x.key === p.activeSheetId) : list.length - 1;
+          setDiagramIdx(idx >= 0 ? idx : 0);
+          setSel(p.id);
+        }}
       />
       {item && !form && !del && (
         <Modal title={item.name} close={() => setSel("")}>
-          <Detail rows={[["Mã dự án", item.id], ["Lớp", item.classCode], ["Nhóm", d.myGroup], ["Bài tập", item.task], ["Phiên bản", item.count], ["Ngày tạo", date(item.created)], ["Thành phần", latest(item).nodes.length], ["Kết nối", latest(item).edges.length]]} />
-          <Diagram graph={latest(item)} />
+          <Detail rows={[["Mã dự án", item.id], ["Lớp", item.classCode], ["Nhóm", d.myGroup], ["Bài tập", item.task], ["Phiên bản", item.count], ["Sơ đồ", itemDiagrams.length], ["Ngày tạo", date(item.created)], ["Thành phần", currentDiagram.graph?.nodes?.length ?? 0], ["Kết nối", currentDiagram.graph?.edges?.length ?? 0]]} />
+          {itemDiagrams.length >= 2 && (
+            <div className="stack" style={{ gap: 8 }}>
+              <div className="row justify-between flex-wrap">
+                <strong>Chọn sơ đồ để xem</strong>
+                <small className="muted">{safeDiagramIdx + 1}/{itemDiagrams.length}</small>
+              </div>
+              <div className="tabs row flex-wrap" role="tablist" aria-label="Danh sách sơ đồ">
+                {itemDiagrams.map((diag, idx) => (
+                  <button
+                    key={diag.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === safeDiagramIdx}
+                    className={idx === safeDiagramIdx ? "selected" : ""}
+                    onClick={() => setDiagramIdx(idx)}
+                  >
+                    {diag.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <Diagram graph={currentDiagram.graph} />
           <div className="row flex-wrap">
             {item.status === LIVE && <button className="primary" onClick={() => open(item)}>Mở trong trình thiết kế</button>}
             {can("editor", 3) && <button onClick={() => setForm(item)}>Sửa thông tin</button>}

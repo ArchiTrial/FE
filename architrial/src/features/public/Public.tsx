@@ -255,7 +255,7 @@ export default function Public({ page, go, accounts, policy,failed, signIn, regi
       document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }),
     );
   }
-  const start = () => go(account ? "home" : "register");
+  const start = () => go(account ? "home" : "login");
   return (
     <div className="publicSite" id="start">
       <header>
@@ -286,7 +286,7 @@ export default function Public({ page, go, accounts, policy,failed, signIn, regi
               </button>
             )}
             <button className="primary" onClick={start}>
-              {account ? "Tổng quan" : "Bắt đầu"}
+              {account ? "Tổng quan" : "Đăng Ký"}
               <ArrowRight />
             </button>
             <span className="navMenu">

@@ -13,8 +13,8 @@ export const seed = {
   B03: { members: [others[4], others[5]], leader: others[4] },
 };
 
-export default function Groups({ d, role, update, notify, can, code }: any) {
-  const [mode, setMode] = useState(""), [item, setItem] = useState<any>(null);
+export default function Groups({ d, role, update, notify, can, code, hideRequests = false, onlyMine = false, go }: any) {
+  const [mode, setMode] = useState(""), [item, setItem] = useState<any>(null), [newLeader, setNewLeader] = useState("");
   const me = d.members[0];
   const label = (n) => (n === "@me" ? me : n);
   const raw = (n) => (n === me ? "@me" : n);
@@ -27,7 +27,7 @@ export default function Groups({ d, role, update, notify, can, code }: any) {
   const groupOf = (who) => groups.find((g) => g.status !== GONE && g.members.includes(who));
   const nameOf = (id) => groups.find((g) => g.id === id)?.name || id;
   const close = () => setMode("");
-  const show = (next, row) => { setItem(row); setMode(next); };
+  const show = (next, row) => { setItem(row); setMode(next); if (next === "transfer") setNewLeader(row.members.map(label).find((n) => raw(n) !== row.leader) || ""); };
 
   function put(g, extra = {}) {
     const { id, ...data } = g;
@@ -72,39 +72,110 @@ export default function Groups({ d, role, update, notify, can, code }: any) {
   const canAnswer = (r) => (r.type === "join" ? leads(groups.find((g) => g.id === r.group)) : role === 0 && r.who === "@me");
   const canCancel = (r) => (r.type === "join" ? role === 0 && r.who === "@me" : leads(groups.find((g) => g.id === r.group)));
 
+  const mineCard = onlyMine && role === 0 && (
+    mine ? (
+      <section className="box stack">
+        <div className="row justify-between flex-wrap">
+          <div>
+            <h2 style={{ margin: 0 }}>{mine.name}</h2>
+            <p className="muted">Mã nhóm: {mine.id} · Trưởng nhóm: <strong>{label(mine.leader)}</strong></p>
+          </div>
+          <Flag value={mine.status} />
+        </div>
+        {mine.desc && <p>{mine.desc}</p>}
+        <Detail rows={[
+          ["Thành viên", `${mine.members.length}/${mine.max} · ${mine.members.map(label).join(", ")}`],
+          ["Vai trò của bạn", mine.leader === "@me" ? "Trưởng nhóm" : "Thành viên"],
+        ]} />
+        <div className="row flex-wrap">
+          {leads(mine) && (
+            <>
+              <button className="primary" onClick={() => show("edit", { ...mine, leader: label(mine.leader) })}>Sửa nhóm</button>
+              {mine.members.length > 1 && <button onClick={() => show("transfer", mine)}>Chuyển trưởng nhóm</button>}
+              <button onClick={() => { setItem(mine); setMode("invite"); }}>Mời thành viên</button>
+              <button className="danger" onClick={() => { setItem(mine); setMode("disband"); }}>Giải thể</button>
+            </>
+          )}
+          {mine.leader !== "@me" && <button onClick={() => { setItem(mine); setMode("leave"); }}>Rời nhóm</button>}
+        </div>
+      </section>
+    ) : (
+      <section className="box stack">
+        <h2>Bạn chưa có nhóm trong lớp {code}</h2>
+        <p className="muted">Tạo nhóm mới (bạn sẽ là trưởng nhóm) hoặc mở danh sách lớp để xin tham gia nhóm khác.</p>
+        <div className="row flex-wrap">
+          <button className="primary" onClick={() => show("edit", blank)}><Plus /> Tạo nhóm</button>
+          {go && <button onClick={() => go("class")}>Mở danh sách lớp</button>}
+        </div>
+        {requests.filter((r) => r.who === "@me" && r.type === "invite" && r.status === WAIT && groups.some((g) => g.id === r.group)).length > 0 && (
+          <div className="stack" style={{ marginTop: 8 }}>
+            <strong>Lời mời vào nhóm đang chờ</strong>
+            {requests
+              .filter((r) => r.who === "@me" && r.type === "invite" && r.status === WAIT && groups.some((g) => g.id === r.group))
+              .map((r) => (
+                <div className="row justify-between flex-wrap" key={r.id}>
+                  <span>Nhóm <strong>{nameOf(r.group)}</strong></span>
+                  <div className="row">
+                    <button className="primary" onClick={() => answer(r, YES)}>Chấp nhận</button>
+                    <button onClick={() => answer(r, NO)}>Từ chối</button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
+      </section>
+    )
+  );
+
   return (
     <div className="ad ad-grid">
-      <div className="row justify-between">
-        <p>{role === 0 ? (mine ? "Nhóm của bạn: " + mine.name : "Bạn chưa có nhóm.") : groups.length + " nhóm"}</p>
-        {((role === 0 && !mine) || (role === 1 && can("groups", 1))) && (
-          <button className="primary" onClick={() => show("edit", blank)}><Plus /> Tạo nhóm</button>
-        )}
-      </div>
-      <Grid
-        rows={groups}
-        heads="Nhóm|Trưởng nhóm|Thành viên|Trạng thái"
-        search={(g) => g.name + " " + g.members.map(label).join(" ")}
-        filters={{ status: ["Trạng thái", [OPEN, CLOSED, GONE]] }}
-        sort={{ name: "Tên nhóm" }}
-        cells={(g) => [g.name, label(g.leader) || "—", g.members.length + "/" + g.max, <Flag value={g.status} />]}
-        open={(g) => show("view", g)}
-      />
-      <h2>Lời mời và yêu cầu tham gia</h2>
-      <Grid
-        rows={visible}
-        heads="Sinh viên|Nhóm|Loại|Trạng thái"
-        search={(r) => label(r.who) + " " + nameOf(r.group)}
-        filters={{ status: ["Trạng thái", [WAIT, YES, NO, CANCEL]] }}
-        cells={(r) => [label(r.who), nameOf(r.group), r.type === "join" ? "Xin tham gia" : "Lời mời", <Flag value={r.status} />]}
-        open={(r) => show("request", r)}
-      />
+      {onlyMine && role === 0 ? mineCard : (
+        <>
+          <div className="row justify-between flex-wrap">
+            <p>{role === 0 ? (mine ? `Nhóm của bạn: ${mine.name}${mine.leader === "@me" ? " (Trưởng nhóm)" : ""}` : "Bạn chưa có nhóm trong lớp này.") : groups.length + " nhóm"}</p>
+            {(role === 0 || (role === 1 && can("groups", 1))) && (
+              <button
+                className="primary"
+                disabled={role === 0 && !!mine}
+                title={role === 0 && mine ? "Bạn đang ở trong nhóm " + mine.name + ". Rời hoặc giải thể nhóm để tạo nhóm mới." : undefined}
+                onClick={() => show("edit", blank)}
+              >
+                <Plus /> Tạo nhóm
+              </button>
+            )}
+          </div>
+          <Grid
+            rows={groups}
+            heads="Nhóm|Trưởng nhóm|Thành viên|Trạng thái"
+            search={(g) => g.name + " " + g.members.map(label).join(" ")}
+            filters={{ status: ["Trạng thái", [OPEN, CLOSED, GONE]] }}
+            sort={{ name: "Tên nhóm" }}
+            cells={(g) => [g.name, label(g.leader) || "—", g.members.length + "/" + g.max, <Flag value={g.status} />]}
+            open={(g) => show("view", g)}
+          />
+        </>
+      )}
+      {!hideRequests && !onlyMine && (
+        <>
+          <h2>Lời mời và yêu cầu tham gia</h2>
+          <Grid
+            rows={visible}
+            heads="Sinh viên|Nhóm|Loại|Trạng thái"
+            search={(r) => label(r.who) + " " + nameOf(r.group)}
+            filters={{ status: ["Trạng thái", [WAIT, YES, NO, CANCEL]] }}
+            cells={(r) => [label(r.who), nameOf(r.group), r.type === "join" ? "Xin tham gia" : "Lời mời", <Flag value={r.status} />]}
+            open={(r) => show("request", r)}
+          />
+        </>
+      )}
       {mode === "view" && (
         <Modal title={"Nhóm " + item.name} close={close}>
           <Detail rows={[["Mã nhóm", item.id], ["Mô tả", item.desc], ["Trưởng nhóm", label(item.leader)], ["Thành viên", item.members.map(label).join(", ")], ["Trạng thái", item.status]]} />
           <div className="row flex-wrap">
             {leads(item) && (
               <>
-                <button className="primary" onClick={() => show("edit", { ...item, leader: label(item.leader) })}>Sửa và quản lý thành viên</button>
+                <button className="primary" onClick={() => show("edit", { ...item, leader: label(item.leader) })}>{role === 0 ? "Sửa nhóm" : "Sửa và quản lý thành viên"}</button>
+                {item.members.length > 1 && <button onClick={() => show("transfer", item)}>Chuyển trưởng nhóm</button>}
                 <button onClick={() => setMode("invite")}>Mời thành viên</button>
                 <button className="danger" onClick={() => setMode("disband")}>Giải thể</button>
               </>
@@ -119,30 +190,78 @@ export default function Groups({ d, role, update, notify, can, code }: any) {
         <EditorForm
           title={item.id ? "Chỉnh sửa nhóm" : "Tạo nhóm"}
           initial={item}
-          schema={[["name", "Tên nhóm"], ["desc", "Mô tả", "area", 0, 0, true], ["max", "Số thành viên tối đa", "number", 1, 10], ["status", "Trạng thái", [OPEN, CLOSED]], ["leader", "Trưởng nhóm", pool]]}
+          schema={[
+            ["name", "Tên nhóm"],
+            ["desc", "Mô tả", "area", 0, 0, true],
+            ["max", "Số thành viên tối đa", "number", 1, 10],
+            ["status", "Trạng thái", [OPEN, CLOSED]],
+            ["leader", "Trưởng nhóm", role === 0 ? (item.id ? item.members.map(label) : [me]) : pool],
+          ]}
+          locked={role === 0 && !item.id ? ["leader"] : []}
           validate={validate}
           close={close}
           save={save}
         >
-          {(v, set) => (
-            <fieldset className="stack">
-              <legend>Thành viên</legend>
-              {pool.map((n) => (
-                <label className="ad-toggle" key={n}>
-                  {n}
-                  <input type="checkbox" checked={v.members.includes(raw(n))} onChange={(e) => set({ ...v, members: e.target.checked ? [...v.members, raw(n)] : v.members.filter((m) => m !== raw(n)) })} />
-                </label>
-              ))}
-            </fieldset>
-          )}
+          {(v, set) =>
+            role === 1 ? (
+              <fieldset className="stack">
+                <legend>Thành viên</legend>
+                {pool.map((n) => (
+                  <label className="ad-toggle" key={n}>
+                    {n}
+                    <input type="checkbox" checked={v.members.includes(raw(n))} onChange={(e) => set({ ...v, members: e.target.checked ? [...v.members, raw(n)] : v.members.filter((m) => m !== raw(n)) })} />
+                  </label>
+                ))}
+              </fieldset>
+            ) : !item.id ? (
+              <p className="muted">Bạn sẽ tự động là trưởng nhóm sau khi tạo. Sau đó bạn có thể mời các bạn chưa có nhóm hoặc chuyển quyền trưởng nhóm.</p>
+            ) : (
+              <p className="muted">Chỉ trưởng nhóm mới có thể mời thành viên chưa có nhóm vào nhóm.</p>
+            )
+          }
         </EditorForm>
       )}
-      {mode === "invite" && (
+      {mode === "transfer" && (
+        <Confirm
+          title={"Chuyển trưởng nhóm · " + item.name}
+          close={close}
+          ok={() => {
+            if (!newLeader) return notify("Vui lòng chọn thành viên");
+            put({ ...item, leader: raw(newLeader) });
+            close();
+            notify("Đã chuyển trưởng nhóm cho " + newLeader);
+          }}
+        >
+          <p>Trưởng nhóm hiện tại: <strong>{label(item.leader)}</strong></p>
+          <label>
+            Chọn trưởng nhóm mới
+            <select value={newLeader} onChange={(e) => setNewLeader(e.target.value)}>
+              {item.members.filter((m) => m !== item.leader).map((m) => {
+                const name = label(m);
+                return <option key={m} value={name}>{name}</option>;
+              })}
+            </select>
+          </label>
+          <p className="amber">Sau khi chuyển, chỉ trưởng nhóm mới có quyền mời thành viên, sửa hoặc giải thể nhóm.</p>
+        </Confirm>
+      )}
+      {mode === "invite" && leads(item) && (
         <Modal title={"Mời vào nhóm " + item.name} close={close}>
-          {pool.filter((n) => !groupOf(raw(n))).map((n) => (
-            <button key={n} onClick={() => send(item.id, raw(n), "invite")}>{n}</button>
-          ))}
-          {pool.every((n) => groupOf(raw(n))) && <p>Tất cả sinh viên đã có nhóm.</p>}
+          <p className="muted">Chỉ hiển thị thành viên chưa thuộc nhóm nào trong lớp {code}.</p>
+          <div className="stack">
+            {pool.filter((n) => !groupOf(raw(n))).map((n) => {
+              const invited = requests.some((r) => r.group === item.id && r.who === raw(n) && r.status === WAIT);
+              return (
+                <div className="row justify-between" key={n}>
+                  <span>{n}</span>
+                  <button disabled={invited} onClick={() => send(item.id, raw(n), "invite")}>
+                    {invited ? "Đã gửi lời mời" : "Mời vào nhóm"}
+                  </button>
+                </div>
+              );
+            })}
+            {pool.every((n) => groupOf(raw(n))) && <p>Tất cả sinh viên trong lớp đã có nhóm.</p>}
+          </div>
         </Modal>
       )}
       {mode === "request" && (

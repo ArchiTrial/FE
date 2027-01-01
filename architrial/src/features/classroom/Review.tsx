@@ -4,8 +4,10 @@ import { Badge, Field, Modal, Table } from "@/components/ui";
 import { initial } from "@/features/editor/Editor";
 import { names } from "@/lib/model";
 import SubmissionFlow, { statusOf, policyOf } from "./SubmissionFlow";
+import { Flag } from "@/features/admin/shared";
 import { rubricFor, fitGrade, defaultItems } from "./Rubrics";
 import { Diagram, total } from "./records";
+import { seed as groupSeed } from "./Groups";
 import { runs } from "./Analytics";
 export const criteria = ["Kiến trúc", "Hiệu suất", "Phân tích"],
   weights = [40, 35, 25],
@@ -47,17 +49,23 @@ function Summary({ s, name = "" }) {
     </div>
   );
 }
-export default function Review({ page, data, role, update, notify, go, aiEnabled,trackAI, account }) {
-  const rubric = rubricFor(data, (data.snapshots.at(-1) || sample).task),
+export default function Review({ page, data, role, update, notify, go, aiEnabled, aiConfig, aiTemplates = [], trackAI, account, components }: any) {
+  const rubric = rubricFor(data, data.snapshots.at(-1)?.task || data.task),
     criteria = rubric.items.map((c) => c.name),
     weights = rubric.items.map((c) => c.weight),
     desc = rubric.items.map((c) => c.desc);
+  const myGroupObj = !role && data.myGroup ? { members: [], leader: "", ...groupSeed[data.myGroup], ...data.groupMeta?.[data.myGroup] } : null;
+  const isLeader = role !== 0 || !myGroupObj || myGroupObj.leader === "@me";
   const [step, S] = useState(data.snapshots.length ? 3 : 0),
     [form, F] = useState({ ...sample, task: data.task, reason: "", suggest: "", ...(data.versions.includes(sample.design) ? {} : { design: data.versions.at(-1), run: "" }) }),
+    [selectedDesigns, setSelectedDesigns] = useState<string[]>([data.versions.includes(sample.design) ? sample.design : data.versions.at(-1)]),
+    [perfChoice, setPerfChoice] = useState<string>(data.versions.includes(sample.design) ? sample.design : data.versions.at(-1)),
     [dialog, M] = useState(""),
     [grade, G] = useState(
-      fitGrade(data.draft || { scores: [36, 32, 22], comments: [], feedback: "" }, rubric.items),
+      fitGrade(data.draft || { scores: rubric.items.map(() => 0), comments: [], feedback: "" }, rubric.items),
     ),
+    [inspectEntry, setInspectEntry] = useState(""),
+    [correctionReason, setCorrectionReason] = useState(""),
     [ai, A] = useState(
       "Vì sao nhóm chọn ba bản sao? Hãy bổ sung số liệu về độ trễ khi Cache không có dữ liệu.",
     ),
@@ -67,12 +75,25 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
   const [agree, setAgree] = useState(false);
   const brief = data.meta?.[data.task] || {}, vi = data.versions.indexOf(form.design);
   const graph = data["v" + (vi + 1)] || initial;
-  const kinds = graph.nodes.map((n) => names[n.k]);
+  const catalogName = (k: number) => components?.[k]?.name || names[k] || "";
+  const kinds = graph.nodes.map((n) => catalogName(n.k));
   const list = (t) => String(t || "").split(/[,;·\n]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-  const missing = names.filter((n) => list(brief.required).includes(n.toLowerCase()) && !kinds.includes(n));
-  const banned = names.filter((n) => list(brief.restricted).includes(n.toLowerCase()) && kinds.includes(n));
+  const allCatalogNames = (components?.length ? components.filter((c) => !c.archived).map((c) => c.name) : names);
+  const missing = allCatalogNames.filter((n) => list(brief.required).includes(n.toLowerCase()) && !kinds.includes(n));
+  const banned = allCatalogNames.filter((n) => list(brief.restricted).includes(n.toLowerCase()) && kinds.includes(n));
+  const runForDesign = (dName: string) =>
+    (data.simRuns || []).find((r) => r.design === dName && !r.cancelled && !r.error) ||
+    (dName === sample.design ? { id: runs[0] } : dName === "Three-Tier Architecture v1" ? { id: runs[1] } : undefined);
   const sim = (data.simRuns || []).find((r) => r.design === form.design && !r.cancelled && !r.error), runId = sim?.id || form.run;
-  const checks: [string, boolean][] = [["Có phiên bản thiết kế", vi >= 0], ["Có kết quả mô phỏng", !!runId], ["Có giải thích", !!form.reason?.trim()], ["Có phân tích nút thắt", !!form.miss?.trim()], ["Có đề xuất cải tiến", !!form.suggest?.trim()], [missing.length ? "Thiếu thành phần: " + missing.join(", ") : "Đủ thành phần bắt buộc", !missing.length], [banned.length ? "Dùng thành phần bị cấm: " + banned.join(", ") : "Không dùng thành phần bị cấm", !banned.length]];
+  const batchEntries = (selectedDesigns.length ? selectedDesigns : [form.design]).map((dName) => {
+    const idx = data.versions.indexOf(dName);
+    const g = data["v" + (idx + 1)] || initial;
+    const r = (data.simRuns || []).find((x) => x.design === dName && !x.cancelled && !x.error);
+    return { design: dName, graph: structuredClone(g), run: r?.id || (dName === sample.design ? runs[0] : dName === "Three-Tier Architecture v1" ? runs[1] : ""), metrics: r };
+  });
+  const primaryEntry = batchEntries.find((e) => e.design === perfChoice) || batchEntries[0];
+  const allEntriesHaveRun = batchEntries.every((e) => !!e.run);
+  const checks: [string, boolean][] = [["Có phiên bản thiết kế", batchEntries.length > 0 && vi >= 0], ["Tất cả bản thiết kế đều có kết quả mô phỏng", allEntriesHaveRun], ["Có giải thích", !!form.reason?.trim()], ["Có phân tích nút thắt", !!form.miss?.trim()], ["Có đề xuất cải tiến", !!form.suggest?.trim()], [missing.length ? "Thiếu thành phần: " + missing.join(", ") : "Đủ thành phần bắt buộc", !missing.length], [banned.length ? "Dùng thành phần bị cấm: " + banned.join(", ") : "Không dùng thành phần bị cấm", !banned.length]];
   const last = data.snapshots.at(-1),
     score = (g) => g.scores.reduce((a, b) => a + b, 0),
     patch = (p) => G({ ...grade, ...p }),
@@ -100,7 +121,68 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
               Bản nộp đã khóa · Lần {data.snapshots.length}
             </Badge>
             <Summary s={last} name={data.unitName} />
-            <button onClick={() => S(0)}>Nộp lại bằng bản mới</button>
+            {last.entries?.length > 1 && (
+              <div className="box stack">
+                <h3>Các bản thiết kế trong lần nộp ({last.batchId || "Batch"})</h3>
+                {last.entries.map((entry) => {
+                  const chosen = (last.selectedForPerformance || last.design) === entry.design;
+                  return (
+                    <div className="row justify-between flex-wrap" key={entry.design}>
+                      <span>
+                        <strong>{entry.design}</strong> · {entry.run}
+                        {chosen && <> <Badge tone="green">Chọn xếp hạng hiệu năng</Badge></>}
+                      </span>
+                      {isLeader && !chosen && (
+                        <button
+                          onClick={() => {
+                            const updated = data.snapshots.map((s, idx) =>
+                              idx === data.snapshots.length - 1
+                                ? { ...s, selectedForPerformance: entry.design, design: entry.design, run: entry.run, metrics: entry.metrics, graph: entry.graph }
+                                : s,
+                            );
+                            update({ snapshots: updated });
+                            notify("Đã chọn “" + entry.design + "” cho xếp hạng hiệu năng");
+                          }}
+                        >
+                          Chọn xếp hạng hiệu năng
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="box row justify-between flex-wrap">
+              <div>
+                <strong>Quyền chia sẻ thiết kế với lớp</strong>
+                <p className="muted">
+                  {last.groupConsent
+                    ? `Nhóm đã đồng ý cho phép giảng viên chia sẻ thiết kế (${last.groupConsentBy || ""}).`
+                    : "Chưa cho phép giảng viên chia sẻ thiết kế với cả lớp."}
+                </p>
+              </div>
+              {isLeader && (
+                <button
+                  onClick={() => {
+                    const nextConsent = !last.groupConsent;
+                    const updated = data.snapshots.map((s, idx) =>
+                      idx === data.snapshots.length - 1
+                        ? { ...s, groupConsent: nextConsent, groupConsentBy: account?.name, groupConsentAt: new Date().toISOString() }
+                        : s,
+                    );
+                    update({ snapshots: updated });
+                    notify(nextConsent ? "Đã cấp quyền chia sẻ thiết kế với lớp" : "Đã thu hồi quyền chia sẻ với lớp");
+                  }}
+                >
+                  {last.groupConsent ? "Thu hồi quyền chia sẻ" : "Cho phép chia sẻ với lớp"}
+                </button>
+              )}
+            </div>
+            {isLeader ? (
+              <button onClick={() => S(0)}>Nộp lại bằng bản mới</button>
+            ) : (
+              <p className="amber">Chỉ trưởng nhóm ({myGroupObj?.leader}) mới có quyền nộp lại hoặc đổi thiết kế xếp hạng.</p>
+            )}
             {data.snapshots.slice(0, -1).map((s, i) => (
               <details key={i}>
                 <summary>Lần nộp {i + 1}{s.grade ? " · " + total({ published: s.grade }) + "/100" : ""}</summary>
@@ -110,6 +192,11 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
           </>
         ) : (
           <>
+            {!isLeader && (
+              <div className="notice amber" role="alert">
+                Chỉ trưởng nhóm ({myGroupObj?.leader}) mới có quyền nộp bài hoặc nộp lại. Bạn đang xem ở chế độ thành viên.
+              </div>
+            )}
             <ol className="steps" aria-label="Tiến trình nộp bài">
               {["Thiết kế và kết quả", "Giải thích và cải tiến", "Kiểm tra trước khi nộp"].map(
                 (t, j) => (
@@ -125,25 +212,50 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
               )}
             </ol>
             {step === 0 ? (
-              <div className="box">
-                <Field
-                  label="Phiên bản đã lưu"
-                  options={data.versions}
-                  value={form.design}
-                  onChange={(e) =>
-                    F({
-                      ...form,
-                      design: e.target.value,
-                      run: e.target.value === sample.design ? runs[0] : e.target.value === "Three-Tier Architecture v1" ? runs[1] : "",
-                      miss: "",
-                    })
-                  }
-                />
-                {runId ? (
-                  <Field label="Kết quả liên kết" options={[runId]} />
-                ) : (
+              <div className="box stack">
+                <strong>Chọn các phiên bản thiết kế nộp trong đợt này (submission batch)</strong>
+                <div className="stack" style={{ gap: 8 }}>
+                  {data.versions.map((vName) => {
+                    const checked = selectedDesigns.includes(vName);
+                    const hitRun = runForDesign(vName);
+                    return (
+                      <div className="row justify-between flex-wrap" key={vName}>
+                        <label className="row">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...selectedDesigns, vName]
+                                : selectedDesigns.filter((x) => x !== vName);
+                              setSelectedDesigns(next);
+                              if (next.length && !next.includes(form.design)) {
+                                F({ ...form, design: next[0], run: runForDesign(next[0])?.id || "", miss: "" });
+                              }
+                              if (next.length && !next.includes(perfChoice)) setPerfChoice(next[0]);
+                            }}
+                          />
+                          <span>{vName}</span>
+                        </label>
+                        {hitRun ? <Badge tone="green">{hitRun.id}</Badge> : <Badge tone="amber">Chưa có kết quả</Badge>}
+                      </div>
+                    );
+                  })}
+                </div>
+                {selectedDesigns.length > 1 && (
+                  <Field
+                    label="Bản thiết kế chọn cho xếp hạng hiệu năng"
+                    options={selectedDesigns}
+                    value={perfChoice}
+                    onChange={(e) => {
+                      setPerfChoice(e.target.value);
+                      F({ ...form, design: e.target.value, run: runForDesign(e.target.value)?.id || "" });
+                    }}
+                  />
+                )}
+                {!allEntriesHaveRun && (
                   <p className="amber">
-                    Chưa có kết quả cho phiên bản này. Bản mẫu chỉ có kết quả v1 và v2.
+                    Vui lòng chạy mô phỏng cho các phiên bản đã chọn trước khi nộp bài.
                   </p>
                 )}
               </div>
@@ -183,8 +295,10 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
               <button
                 className="primary"
                 disabled={
+                  !isLeader ||
                   !!policy.block ||
-                  !runId ||
+                  !batchEntries.length ||
+                  !allEntriesHaveRun ||
                   (step === 1 &&
                     (!form.reason.trim() ||
                       !form.suggest.trim() ||
@@ -193,16 +307,33 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
                 }
                 onClick={() => {
                   if (step === 2) {
-                    if (policyOf(data).block) return;
+                    if (!isLeader || policyOf(data).block) return;
+                    const batchId = "BAT-" + Date.now().toString(36).toUpperCase();
                     update({
-                      snapshots: [...data.snapshots.map((s, i) => (i === data.snapshots.length - 1 && data.published ? { ...s, grade: data.published } : s)), { ...form, id: "SUB-" + Date.now().toString(36).toUpperCase(), graph: structuredClone(graph), run: runId, metrics: sim, at: new Date().toISOString(), late: policy.late }],
+                      snapshots: [
+                        ...data.snapshots.map((s, i) => (i === data.snapshots.length - 1 && data.published ? { ...s, grade: data.published } : s)),
+                        {
+                          ...form,
+                          id: "SUB-" + Date.now().toString(36).toUpperCase(),
+                          batchId,
+                          design: primaryEntry.design,
+                          selectedForPerformance: primaryEntry.design,
+                          entries: batchEntries,
+                          graph: structuredClone(primaryEntry.graph),
+                          run: primaryEntry.run,
+                          metrics: primaryEntry.metrics,
+                          groupConsent: false,
+                          at: new Date().toISOString(),
+                          late: policy.late,
+                        },
+                      ],
                       published: null,
                       review: null,
                       appeal: null,
                       draft: null,
                       private: null,
                     });
-                    notify("Đã khóa bản nộp");
+                    notify("Đã khóa bản nộp (" + batchId + ")");
                   }
                   S(step + 1);
                 }}
@@ -218,9 +349,9 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
     return (
       <>
         <h1>Điểm và phản hồi{data.myGroup ? " · " + data.myGroup : ""}</h1>
-        <SubmissionFlow data={data} role={role} update={update} notify={notify} />
+        <SubmissionFlow data={data} role={role} update={update} notify={notify} account={account} />
         {data.published ? summary(data.published) : <p>Giảng viên chưa công bố điểm.</p>}
-        {data.private && <div className="box">Phản hồi riêng · {data.private}</div>}
+        {data.private && <div className="box" style={{ whiteSpace: "pre-wrap" }}><strong>Phản hồi riêng</strong><p>{data.private}</p></div>}
       </>
     );
   if (page === "submit")
@@ -233,33 +364,153 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
             [
               "A01",
               (last || sample).design,
-              <Badge tone={data.published ? "green" : "amber"}>
-                {statusOf(data)}
-              </Badge>,
+              <Flag value={statusOf(data)} />,
             ],
           ]}
           open={() => go("grade")}
         />
       </>
     );
+  if (!last)
+    return (
+      <>
+        <div className="row flex-wrap">
+          <h1>{page === "assistant" ? "Trợ lý phản hồi AI" : "Đánh giá bài nộp"}</h1>
+          <Badge tone="ad-roleBadge-1">Giảng viên</Badge>
+        </div>
+        <div className="box stack">
+          <p>Chưa có bài nộp nào để chấm{data.unitName ? ` cho ${data.unitName}` : ""}.</p>
+          <div className="row">
+            <button className="primary" onClick={() => go("submit")}>Mở danh sách bài nộp</button>
+          </div>
+        </div>
+      </>
+    );
+  const activeReviewSnap = last;
+  const activeEntryObj =
+    activeReviewSnap.entries?.find((e) => e.design === inspectEntry) ||
+    activeReviewSnap.entries?.find((e) => e.design === (activeReviewSnap.selectedForPerformance || activeReviewSnap.design));
+  const shownSummary = activeEntryObj
+    ? { ...activeReviewSnap, design: activeEntryObj.design, run: activeEntryObj.run, metrics: activeEntryObj.metrics, graph: activeEntryObj.graph }
+    : activeReviewSnap;
+  const privateText = [
+    grade.feedback?.trim(),
+    grade.strengths?.trim() && "Điểm mạnh: " + grade.strengths.trim(),
+    grade.weaknesses?.trim() && "Điểm yếu: " + grade.weaknesses.trim(),
+    grade.suggestions?.trim() && "Đề xuất: " + grade.suggestions.trim(),
+  ].filter(Boolean).join("\n");
+  const actorName = account?.name || "Giảng viên";
+  const updateLastSnap = (patchSnap: any, msg: string, actionLabel: string) => {
+    const updated = data.snapshots.map((s, idx) => (idx === data.snapshots.length - 1 ? { ...s, ...patchSnap } : s));
+    update({
+      snapshots: updated,
+      history: [
+        ...data.history,
+        [data.history.length + 1, actionLabel, "—", actorName, new Date().toLocaleString("vi-VN"), "—"],
+      ],
+    });
+    notify(msg);
+  };
   return (
     <>
-      <div className="row">
+      <div className="row flex-wrap">
         <h1>{page === "assistant" ? "Trợ lý phản hồi AI" : "Đánh giá bài nộp"}</h1>
-        <Badge tone="brand">Giảng viên</Badge>
+        <Badge tone="ad-roleBadge-1">Giảng viên</Badge>
       </div>
-      <SubmissionFlow data={data} role={role} update={update} notify={notify} />
+      <SubmissionFlow data={data} role={role} update={update} notify={notify} account={account} />
+      <div className="box row justify-between flex-wrap">
+        <div className="stack" style={{ gap: 4 }}>
+          <div className="row flex-wrap">
+            <strong>Trạng thái xác minh & chia sẻ</strong>
+            {last.verified ? (
+              <Badge tone="green">Đã xác minh · {last.verifiedBy}</Badge>
+            ) : (
+              <Badge tone="amber">Chưa xác minh hiệu năng</Badge>
+            )}
+            {last.classShared && <Badge tone="blue">Đã chia sẻ với lớp</Badge>}
+          </div>
+          <small className="muted">
+            {last.groupConsent
+              ? `Nhóm đã đồng ý chia sẻ thiết kế với lớp (${last.groupConsentBy || ""}).`
+              : "Nhóm chưa cấp quyền chia sẻ thiết kế với lớp."}
+          </small>
+        </div>
+        <div className="row flex-wrap">
+          <button
+            onClick={() =>
+              updateLastSnap(
+                { verified: !last.verified, verifiedBy: actorName, verifiedAt: new Date().toISOString() },
+                !last.verified ? "Đã xác minh bài thi đủ điều kiện xếp hạng hiệu năng" : "Đã hủy xác minh bài thi",
+                !last.verified ? "Xác minh bài thi" : "Hủy xác minh bài thi",
+              )
+            }
+          >
+            {last.verified ? "Hủy xác minh" : "Xác minh bài thi"}
+          </button>
+          <button
+            disabled={!last.groupConsent && !last.classShared}
+            title={!last.groupConsent ? "Cần nhóm cấp quyền chia sẻ (Group Consent) trước" : undefined}
+            onClick={() =>
+              updateLastSnap(
+                { classShared: !last.classShared, sharedBy: actorName, sharedAt: new Date().toISOString() },
+                !last.classShared ? "Đã chia sẻ thiết kế với cả lớp" : "Đã ngừng chia sẻ với lớp",
+                !last.classShared ? "Chia sẻ thiết kế với lớp" : "Ngừng chia sẻ với lớp",
+              )
+            }
+          >
+            {last.classShared ? "Ngừng chia sẻ lớp" : "Chia sẻ thiết kế với lớp"}
+          </button>
+        </div>
+      </div>
+      {last?.entries?.length > 1 && (
+        <div className="row flex-wrap">
+          <strong>Bản thiết kế trong đợt nộp ({last.batchId || "Batch"}):</strong>
+          {last.entries.map((ent) => {
+            const active = shownSummary.design === ent.design;
+            const isPicked = (last.selectedForPerformance || last.design) === ent.design;
+            return (
+              <button
+                key={ent.design}
+                className={active ? "primary" : ""}
+                onClick={() => setInspectEntry(ent.design)}
+              >
+                {ent.design}{isPicked ? " ★" : ""}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="pair">
-        <Summary s={last || sample} name={data.unitName} />
+        <Summary s={shownSummary} name={data.unitName} />
         {!aiEnabled?<div className="box"><p>Gợi ý AI đang tắt.</p></div>:<div className="box" style={{ background: "var(--tint)" }}>
           <h3 className="row brand">
             <Sparkles />
             Gợi ý AI · Minh họa
           </h3>
           <p>
-            Tham chiếu: {(last || sample).run} · Tiêu chí hiệu suất. Không tự động công bố hay chấm
-            điểm.
+            Tham chiếu: {shownSummary.run} · Tiêu chí hiệu suất. Không tự động công bố hay chấm
+            điểm.{aiConfig?.safety ? ` An toàn: ${aiConfig.safety}` : ""}{aiConfig?.validation ? " · Đã bật kiểm tra đầu ra." : ""}
           </p>
+          {aiTemplates.length > 0 && (
+            <label>
+              Mẫu chỉ dẫn AI
+              <select
+                value=""
+                onChange={(e) => {
+                  const tpl = aiTemplates.find((t) => t.id === e.target.value);
+                  if (tpl) {
+                    A(tpl.body);
+                    H(false);
+                  }
+                }}
+              >
+                <option value="">Chọn mẫu từ cấu hình AI…</option>
+                {aiTemplates.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
           {data.aiLog?.length > 0 && <details><summary>Lịch sử gợi ý AI, dữ liệu demo ({data.aiLog.length})</summary>{data.aiLog.map((x, k) => <p key={k}>{new Date(x.at).toLocaleString("vi-VN")}, lần nộp {x.attempt}, {x.decision}: {x.text}</p>)}</details>}
             {ai ? (
             <>
@@ -274,9 +525,14 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
                 <button
                   disabled={approved}
                   onClick={() => {
-                    patch({ feedback: (grade.feedback + " " + ai).trim() });
-                    logAi("Duyệt vào nháp");
+                    const nextGrade = { ...grade, feedback: (grade.feedback + " " + ai).trim() };
+                    G(nextGrade);
+                    update({
+                      draft: nextGrade,
+                      aiLog: [{ at: new Date().toISOString(), attempt: data.snapshots.length, decision: "Duyệt vào nháp", text: ai }, ...(data.aiLog || [])],
+                    });
                     H(true);
+                    notify("Đã lưu gợi ý AI vào nháp phản hồi");
                   }}
                 >
                   {approved ? "Đã thêm vào nháp" : "Duyệt vào nháp"}
@@ -378,41 +634,96 @@ export default function Review({ page, data, role, update, notify, go, aiEnabled
               <button
                 className={i === 2 ? "primary" : ""}
                 key={t}
-                disabled={i === 1 && !grade.feedback.trim()}
+                disabled={i === 1 && !privateText}
                 onClick={() => M(t)}
               >
-                {t}
+                {t === "Công bố điểm" && data.published ? "Điều chỉnh & công bố lại" : t}
               </button>
             ))}
           </div>
           <h3>Lịch sử đánh giá</h3>
           <Table heads="Lần|Hành động|Điểm|Người thực hiện|Thời gian|Từng tiêu chí" rows={data.history.map((r) => [...r, "—", "—", "—"].slice(0, 6))} />
+          {(data.gradeVersions || []).length > 0 && (
+            <details>
+              <summary>Lịch sử phiên bản điểm ({data.gradeVersions.length})</summary>
+              <Table
+                heads="Phiên bản|Trạng thái|Tổng điểm|Người chấm|Thời gian|Lý do điều chỉnh"
+                rows={data.gradeVersions.map((gv) => ["v" + gv.versionNo, gv.status, gv.total + "/100", gv.actor, new Date(gv.at).toLocaleString("vi-VN"), gv.reason || "—"])}
+              />
+            </details>
+          )}
           {dialog && (
-            <Modal title={dialog} close={() => M("")}>
+            <Modal
+              title={dialog === "Công bố điểm" && data.published ? "Điều chỉnh & công bố lại" : dialog}
+              close={() => { M(""); setCorrectionReason(""); }}
+            >
               <p>
                 {dialog === "Công bố điểm"
-                  ? `Chia sẻ ${score(grade)}/100 và nhận xét với ${data.unitName}?`
+                  ? `Chia sẻ ${score(grade)}/100 và nhận xét với ${data.unitName || "nhóm"}?`
                   : dialog === "Lưu nháp"
-                    ? "Chỉ giảng viên xem được bản nháp."
-                    : `Chỉ gửi phản hồi cho ${data.unitName}, không công bố điểm.`}
+                    ? "Chỉ giảng viên xem được bản nháp. Trạng thái sẽ giữ ở Đang chấm."
+                    : `Chỉ gửi phản hồi (kèm điểm mạnh, điểm yếu, đề xuất nếu có) cho ${data.unitName || "nhóm"}, không công bố điểm.`}
               </p>
+              {dialog === "Công bố điểm" && score(grade) === 0 && (
+                <p className="amber" role="alert">
+                  Cảnh báo: tổng điểm đang là 0/100. Hãy kiểm tra lại trước khi xác nhận công bố.
+                </p>
+              )}
+              {dialog === "Công bố điểm" && data.published && (
+                <label>
+                  Lý do điều chỉnh điểm *
+                  <textarea
+                    required
+                    rows={2}
+                    placeholder="Ghi rõ lý do sửa điểm đã công bố…"
+                    value={correctionReason}
+                    onChange={(e) => setCorrectionReason(e.target.value)}
+                  />
+                </label>
+              )}
               <button
                 className="primary"
+                disabled={dialog === "Công bố điểm" && !!data.published && !correctionReason.trim()}
                 onClick={() => {
+                  const isCorrection = dialog === "Công bố điểm" && !!data.published;
+                  const prevVersions = data.gradeVersions || [];
+                  const nextVersions =
+                    dialog === "Công bố điểm"
+                      ? [
+                          {
+                            versionNo: prevVersions.length + 1,
+                            status: "PUBLISHED",
+                            total: score(grade),
+                            scores: grade.scores,
+                            actor: actorName,
+                            at: new Date().toISOString(),
+                            reason: isCorrection ? correctionReason.trim() : "Công bố lần đầu",
+                          },
+                          ...prevVersions.map((gv) => (gv.status === "PUBLISHED" ? { ...gv, status: "SUPERSEDED" } : gv)),
+                        ]
+                      : prevVersions;
                   update({
                     draft: grade,
-                    ...(dialog === "Lưu nháp" ? { review: { status: "Đã chấm" } } : dialog === "Công bố điểm" ? { review: null } : {}),
+                    ...(dialog === "Lưu nháp" ? { review: { status: "Đang chấm" } } : dialog === "Công bố điểm" ? { review: null } : {}),
                     ...(dialog === "Công bố điểm"
-                      ? { published: grade }
+                      ? { published: grade, private: null, gradeVersions: nextVersions }
                       : dialog === "Lưu nháp"
                         ? {}
-                        : { private: grade.feedback }),
+                        : { private: privateText }),
                     history: [
                       ...data.history,
-                      [data.history.length + 1, dialog, score(grade) + "/100", account.name, new Date().toLocaleString("vi-VN"), grade.scores.join(" / ")],
+                      [
+                        data.history.length + 1,
+                        isCorrection ? `Điều chỉnh điểm (${correctionReason.trim()})` : dialog,
+                        score(grade) + "/100",
+                        actorName,
+                        new Date().toLocaleString("vi-VN"),
+                        grade.scores.join(" / "),
+                      ],
                     ],
                   });
-                  notify("Đã xác nhận: " + dialog);
+                  notify("Đã xác nhận: " + (isCorrection ? "Điều chỉnh & công bố lại" : dialog));
+                  setCorrectionReason("");
                   M("");
                 }}
               >

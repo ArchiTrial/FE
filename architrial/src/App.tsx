@@ -7,6 +7,7 @@ import {
   audit,
   allowed,
   now,
+  uid,
 } from "@/lib/model";
 import { lazy, Suspense } from "react";
 const Admin = lazy(() => import("./features/admin/Admin"));
@@ -29,6 +30,9 @@ import { Logo, IconBtn, Modal, Badge } from "@/components/ui";
 import AccountPage, { AccountMenu } from "./features/account/AccountPage";
 import { seed } from "./features/classroom/Groups";
 import { simulate } from "@/lib/simulate";
+import CohortReview from "./features/classroom/Cohort";
+import SimRuns from "./features/classroom/SimRuns";
+import Analytics from "./features/classroom/Analytics";
 import Editor from "./features/editor/Editor";
 import Pages, {
   classes as seedClasses,
@@ -71,7 +75,6 @@ const SHARED = [
   "enrollments",
   "noteState",
   "events",
-  "assignedReviewers",
 ];
 const swap = (value: any, from: string, to: string) =>
   value === undefined
@@ -137,6 +140,8 @@ const designOf = (r: any) =>
 export default function App({ initial }: any) {
   const [stored] = useState<any>(() => initial),
     [filter, setFilter] = useState({}),
+    [openedClass, setOpenedClass] = useState(""),
+    [gradeOpened, setGradeOpened] = useState(false),
     [route, setRoute] = useState(readRoute),
     [accounts, setAccounts] = useState<Account[]>(
       () => stored?.accounts || initialUsers(),
@@ -192,19 +197,8 @@ export default function App({ initial }: any) {
     page =
       can(requested) && (requested !== "create" || can(requested, 1))
         ? requested
-        : "denied",
-    classes =
-      role === 1
-        ? assignedClasses
-        : [
-            ...assignedClasses.filter(([c]) =>
-              seedClasses.some((s) => s[0] === c),
-            ),
-            ...(records[activeId!]?.joinedCodes || [])
-              .map((code) => assignedClasses.find(([c]) => c === code))
-              .filter(Boolean),
-          ],
-    owner = role === 0 ? account!.id : demos[0].id,
+        : "denied";
+  const owner = role === 0 ? account!.id : demos[0].id,
     shared: any = Object.fromEntries(
       SHARED.filter((k) => records[demos[0].id]?.[k] !== undefined).map((k) => [
         k,
@@ -216,6 +210,19 @@ export default function App({ initial }: any) {
       ...swap(seed, "@me", demoName),
       ...swap(records[demos[0].id]?.groupMeta || {}, "@me", demoName),
     },
+    ownerOfClass = (code: string) =>
+      shared.classMeta?.[code]?.ownerId || demos[1].id,
+    classes =
+      role === 1
+        ? assignedClasses.filter(([c]) => ownerOfClass(c) === account!.id)
+        : [
+            ...assignedClasses.filter(([c]) =>
+              seedClasses.some((s) => s[0] === c),
+            ),
+            ...(records[activeId!]?.joinedCodes || [])
+              .map((code) => assignedClasses.find(([c]) => c === code))
+              .filter(Boolean),
+          ],
     myGroup =
       role === 0
         ? Object.keys(groupsNow).find((id) => {
@@ -232,13 +239,31 @@ export default function App({ initial }: any) {
             );
           })
         : undefined,
-    units = unitsOf(
+    myClassCodes = new Set<string>(classes.map(([c]) => c)),
+    rawGroups: string[] = shared.groups || records[demos[0].id]?.groups || [],
+    classOfGroup = (gid: string) => groupsNow[gid]?.classCode || "SE1845",
+    isMyGroup = (gid: string) => myClassCodes.has(classOfGroup(gid)),
+    isMyAssignment = (t: string, metaMap = shared.meta) => {
+      const m = metaMap?.[t] || {};
+      if (m.classCode && m.classCode !== "Tất cả lớp")
+        return myClassCodes.has(m.classCode);
+      return (m.ownerId || demos[1].id) === account?.id;
+    },
+    rawUnits = unitsOf(
       records,
-      shared.groups || records[demos[0].id]?.groups || [],
+      rawGroups,
       groupsNow,
       accounts,
       demoName,
     ),
+    units =
+      role === 1
+        ? rawUnits.filter((u) =>
+            u.gid
+              ? isMyGroup(u.gid)
+              : (u.record.snapshots || []).some((s) => isMyAssignment(s.task)),
+          )
+        : rawUnits,
     submitted = units.filter((u) => u.record.snapshots?.length),
     unit = submitted.find((u) => u.id === viewing) || submitted[0],
     holder =
@@ -249,7 +274,8 @@ export default function App({ initial }: any) {
           : groupsNow[myGroup].members.includes(demoName)
             ? demos[0].id
             : "group:" + myGroup,
-    record: any = role === 2 ? {} : recordOf(records, holder),
+    record: any =
+      role === 2 || (role === 1 && !unit) ? {} : recordOf(records, holder),
     sentTasks: string[] = [
       ...new Set<string>((record.snapshots || []).map((s) => s.task)),
     ],
@@ -260,10 +286,14 @@ export default function App({ initial }: any) {
       if (mine.class >= classes.length) mine.class = 0;
       const open = mine.assignments.filter((t) => {
         const m = mine.meta?.[t] || {};
+        const currentClass = classes[mine.class]?.[0];
+        const inClass =
+          m.classCode && m.classCode !== "Tất cả lớp"
+            ? m.classCode === currentClass
+            : !!currentClass &&
+              (m.ownerId || demos[1].id) === ownerOfClass(currentClass);
         return (
-          (!m.status || ["Đã công bố", "Đã đóng"].includes(m.status)) &&
-          (!m.classCode ||
-            ["Tất cả lớp", classes[mine.class]?.[0]].includes(m.classCode))
+          (!m.status || ["Đã công bố", "Đã đóng"].includes(m.status)) && inClass
         );
       });
       if (
@@ -275,13 +305,41 @@ export default function App({ initial }: any) {
     },
     instructorView = () => {
       const base: any = { ...records[demos[0].id], ...shared };
+      const ownGroups = (base.groups || []).filter(isMyGroup);
+      const ownAssignments = (base.assignments || []).filter((t) =>
+        isMyAssignment(t, base.meta),
+      );
+      const ownEnrollments = base.enrollments
+        ? base.enrollments.filter((e) => myClassCodes.has(e.code))
+        : account?.id === demos[1].id
+          ? undefined
+          : [];
+      const ownNotices = (base.notices || []).filter((n) =>
+        myClassCodes.has(n.code),
+      );
+      const ownTask = ownAssignments.includes(base.task)
+        ? base.task
+        : ownAssignments[0] || "";
       const scoped = gradingPage
-        ? taskView(
-            record,
-            sentTasks.includes(gradeTask)
-              ? gradeTask
-              : record.snapshots?.at(-1)?.task || base.task,
-          )
+        ? unit
+          ? taskView(
+              record,
+              sentTasks.includes(gradeTask)
+                ? gradeTask
+                : record.snapshots?.at(-1)?.task || ownTask,
+            )
+          : {
+              snapshots: [],
+              published: null,
+              review: null,
+              draft: null,
+              private: null,
+              appeal: null,
+              history: [],
+              aiLog: [],
+              gradeVersions: [],
+              task: ownTask,
+            }
         : {
             history: units.flatMap((u) =>
               Object.values<any>(gradingOf(u.record)).flatMap(
@@ -291,6 +349,12 @@ export default function App({ initial }: any) {
           };
       return {
         ...base,
+        groups: ownGroups,
+        assignments: ownAssignments,
+        ...(ownEnrollments !== undefined ? { enrollments: ownEnrollments } : {}),
+        notices: ownNotices,
+        task: ownTask,
+        class: base.class < classes.length ? base.class : 0,
         ...scoped,
         unitName: unit?.name,
         allSnapshots: units.flatMap((u) => u.record.snapshots || []),
@@ -314,33 +378,100 @@ export default function App({ initial }: any) {
       role === 2
         ? system
         : viewOf({
-            ...(role === 0 ? studentView() : instructorView()),
+            ...(role === 0
+              ? studentView()
+              : role === 1
+                ? instructorView()
+                : { ...records[demos[0].id], ...shared, allSnapshots: [] }),
             units,
             myGroup: role === 0 ? myGroup : gradingPage ? unit?.gid : undefined,
             students: accounts.filter((a) => a.role === 0).map((a) => a.name),
           }),
     update = (patch) => {
       if (role === 2) return;
-      if (patch.assignments)
-        log(
-          account,
-          (patch.assignments.length > data.assignments.length
-            ? "Tạo"
-            : patch.assignments.length < data.assignments.length
-              ? "Xóa"
-              : "Sửa") + " bài tập",
-          "task",
-          "BT-" + patch.assignments.length,
-        );
-      else if (patch.rubric || patch.scenario)
-        log(
-          account,
-          "Sửa bài tập",
-          "task",
-          "BT-" + (data.assignments.indexOf(data.task) + 1),
-        );
+      if (patch.assignments) {
+        const added = patch.assignments.find((t) => !data.assignments.includes(t));
+        const removed = data.assignments.find((t) => !patch.assignments.includes(t));
+        const verb = patch.assignments.length > data.assignments.length ? "Tạo bài tập" : patch.assignments.length < data.assignments.length ? "Xóa bài tập" : "Sửa bài tập";
+        log(account, verb, "task", added || removed || data.task || "—");
+      } else if (patch.meta) {
+        Object.entries<any>(patch.meta).forEach(([t, m]) => {
+          const prev = data.meta?.[t];
+          if (JSON.stringify(m) !== JSON.stringify(prev)) {
+            log(account, prev?.status !== m.status ? `Cập nhật trạng thái bài tập (${m.status})` : "Sửa bài tập", "task", t);
+          }
+        });
+      } else if (patch.rubric || patch.scenario) {
+        log(account, "Sửa bài tập", "task", data.task || "—");
+      }
+      if (patch.rubrics) {
+        const prevLen = (data.rubrics || []).length;
+        const verb = patch.rubrics.length > prevLen ? "Tạo rubric" : patch.rubrics.length < prevLen ? "Xóa rubric" : "Cập nhật rubric";
+        log(account, verb, "grade", patch.rubrics.at(-1)?.name || "Rubric");
+      }
+      if (patch.groups) {
+        const added = patch.groups.find((g) => !(data.groups || []).includes(g));
+        const removed = (data.groups || []).find((g) => !patch.groups.includes(g));
+        log(account, added ? "Tạo nhóm" : removed ? "Xóa nhóm" : "Cập nhật nhóm", "groups", added || removed || "—");
+      } else if (patch.groupMeta) {
+        Object.entries<any>(patch.groupMeta).forEach(([gid, g]) => {
+          if (JSON.stringify(g) !== JSON.stringify(data.groupMeta?.[gid]))
+            log(account, g.status === "Đã giải thể" ? "Giải thể nhóm" : "Cập nhật nhóm", "groups", gid);
+        });
+      }
+      if (patch.enrollments) {
+        const prevLen = (data.enrollments || []).length;
+        const verb = patch.enrollments.length > prevLen ? "Thêm sinh viên lớp" : patch.enrollments.length < prevLen ? "Xóa sinh viên lớp" : "Cập nhật ghi danh";
+        log(account, verb, "class", `${patch.enrollments.length} ghi danh`);
+      }
+      if (patch.ranking) {
+        const prevPub = !!data.ranking?.published;
+        if (prevPub !== !!patch.ranking.published) {
+          log(account, patch.ranking.published ? "Công bố bảng xếp hạng" : "Ẩn bảng xếp hạng", "analytics", patch.ranking.task || "—");
+        } else if (patch.ranking.publishedSnapshot?.publishedAt !== data.ranking?.publishedSnapshot?.publishedAt) {
+          log(account, "Cập nhật bảng xếp hạng công bố", "analytics", patch.ranking.task || "—");
+        }
+      }
+      if (patch.snapshots?.length > data.snapshots.length) {
+        log(account, data.snapshots.length ? "Nộp lại bài" : "Nộp bài", "submit", data.task || "—", patch.snapshots.at(-1)?.batchId || "");
+      }
+      if (patch.published && JSON.stringify(patch.published) !== JSON.stringify(data.published)) {
+        const gv = patch.gradeVersions?.[0];
+        log(account, gv?.reason && gv.reason !== "Công bố lần đầu" ? "Điều chỉnh điểm" : "Công bố điểm", "grade", `${unit?.name || data.myGroup || "—"} · ${data.task}`, gv ? `${gv.total}/100` : "");
+      } else if (patch.published === null && data.published) {
+        log(account, "Thu hồi điểm", "grade", `${unit?.name || "—"} · ${data.task}`);
+      } else if (patch.private && patch.private !== data.private) {
+        log(account, "Gửi phản hồi riêng", "grade", `${unit?.name || "—"} · ${data.task}`);
+      }
       if (patch.versions) log(account, "Lưu thiết kế", "editor", account.id);
       const stored: any = { ...patch };
+      if (role === 1) {
+        const rawBase = records[demos[0].id] || {};
+        if (stored.assignments) {
+          const foreign = (rawBase.assignments || []).filter(
+            (t) => !isMyAssignment(t, rawBase.meta),
+          );
+          stored.assignments = [...new Set([...foreign, ...stored.assignments])];
+        }
+        if (stored.groups) {
+          const foreign = (rawBase.groups || []).filter(
+            (gid) => !isMyGroup(gid),
+          );
+          stored.groups = [...new Set([...foreign, ...stored.groups])];
+        }
+        if (stored.enrollments) {
+          const foreign = (rawBase.enrollments || []).filter(
+            (e) => !myClassCodes.has(e.code),
+          );
+          stored.enrollments = [...foreign, ...stored.enrollments];
+        }
+        if (stored.notices) {
+          const foreign = (rawBase.notices || []).filter(
+            (n) => !myClassCodes.has(n.code),
+          );
+          stored.notices = [...foreign, ...stored.notices];
+        }
+      }
       for (const k of ["groupMeta", "groupRequests"])
         if (stored[k]) stored[k] = swap(stored[k], "@me", data.members[0]);
       const events: any[] = [],
@@ -413,6 +544,7 @@ export default function App({ initial }: any) {
               "appeal",
               "history",
               "aiLog",
+              "gradeVersions",
             ].includes(k)
           ) {
             scoped[k] = v;
@@ -441,7 +573,7 @@ export default function App({ initial }: any) {
       });
     },
     version = data.versions?.length ?? 0,
-    save = (ok, graph?) => {
+    save = (ok, graph?, nextSheets?) => {
       if (ok && (!saved || title + " v" + version !== data.versions.at(-1)))
         update({
           versions: [...data.versions, title + " v" + (version + 1)],
@@ -454,11 +586,19 @@ export default function App({ initial }: any) {
             ? {
                 projects: data.projects.map((p) =>
                   p.id === data.activeProject
-                    ? { ...p, name: title, updated: now() }
+                    ? { ...p, name: title, updated: now(), ...(nextSheets ? { sheets: nextSheets } : {}) }
                     : p,
                 ),
               }
             : {}),
+        });
+      else if (ok && nextSheets && data.projects)
+        update({
+          projects: data.projects.map((p) =>
+            p.id === data.activeProject
+              ? { ...p, name: title, updated: now(), sheets: nextSheets }
+              : p,
+          ),
         });
       V(ok);
     },
@@ -476,6 +616,8 @@ export default function App({ initial }: any) {
     },
     go = (id, run = 0) => {
       setFilter({});
+      if (id === "class") setOpenedClass("");
+      if (id === "grade" && page === "assistant") setGradeOpened(true);
       if (id === "run" || id === "compare") update({ run });
       if (page === "editor" && id === "run" && can("run")) {
         log(account, "Xem mô phỏng mẫu", "simulation", account.id);
@@ -555,9 +697,11 @@ export default function App({ initial }: any) {
       }
       sessionStorage.removeItem("architrial.user");
       sessionStorage.removeItem("architrial.session");
+      setOpenedClass("");
+      setGradeOpened(false);
       setActiveId(null);
       N("");
-      navigate("landing");
+      navigate("login");
     },
     changeAccount = (
       patch: Partial<Pick<Account, "name" | "email" | "password" | "prefs">>,
@@ -613,6 +757,9 @@ export default function App({ initial }: any) {
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, []);
+  useEffect(() => {
+    document.title = system.settings.platform || "ArchiTrial Platform";
+  }, [system.settings.platform]);
   useEffect(() => {
     if (!account) return;
     let timer;
@@ -675,8 +822,12 @@ export default function App({ initial }: any) {
         : []
       : role === 1
         ? [
-            ["submissions", "submit", "Nhóm A01 · Xem bài nộp"],
-            ["tasks", "task", "Bài tập đã công bố · " + data.task],
+            ...(submitted.length
+              ? [["submissions", "submit", `${submitted[0].name} · Xem bài nộp`]]
+              : []),
+            ...(data.task
+              ? [["tasks", "task", "Bài tập đã công bố · " + data.task]]
+              : []),
           ]
         : [
             ["system", "run", "Đã có kết quả mẫu · RUN-2026-00124"],
@@ -705,7 +856,7 @@ export default function App({ initial }: any) {
     current = personal
       ? accountPages[page]
       : links.find((x) => x[0] === page)?.[1],
-    cls = classes[data.class] || classes[0],
+    cls = classes[data.class] || classes[0] || ["", "Chưa có lớp"],
     props = {
       page,
       role,
@@ -714,29 +865,49 @@ export default function App({ initial }: any) {
       pick: (id, task) => {
         setViewing(id);
         setGradeTask(task);
+        setGradeOpened(true);
       },
       notify,
       data,
       update,
       cls,
       classes,
+      openedClass,
+      setOpenedClass,
+      gradeOpened,
+      setGradeOpened,
       all: assignedClasses,
       setClasses: (next) => {
+        const merged =
+          role === 1
+            ? [
+                ...assignedClasses.filter(
+                  ([c]) => ownerOfClass(c) !== account!.id,
+                ),
+                ...next,
+              ]
+            : next;
+        const added = next.find(([c]) => !classes.some(([x]) => x === c));
+        const removed = classes.find(([c]) => !next.some(([x]) => x === c));
+        const renamed = next.find(([c, n]) => classes.some(([x, m]) => x === c && m !== n));
         log(
           account,
-          (next.length > classes.length
-            ? "Tạo"
-            : next.length < classes.length
-              ? "Xóa"
-              : "Sửa") + " lớp học",
+          added ? "Tạo lớp học" : removed ? "Xóa lớp học" : "Sửa lớp học",
           "class",
-          next.at(-1)?.[0] || "—",
+          added?.[0] || removed?.[0] || renamed?.[0] || next[0]?.[0] || "—",
         );
-        setClasses(next);
+        setClasses(merged);
       },
       can,
       account,
       rate: system.simulation.rate,
+      resourceBudget: system.settings.maxCpu || 32,
+      maxDuration: system.settings.maxDuration || 3600,
+      maxFileMb: system.settings.file || 10,
+      scenarios: system.scenarios || [],
+      aiTemplates: system.templates || [],
+      aiConfig: system.ai,
+      components: system.catalog,
       types: system.catalog
         .filter((c) => c.enabled && !c.archived)
         .map((c) => c.name),
@@ -747,7 +918,8 @@ export default function App({ initial }: any) {
           (p) => p.id === system.primary && p.enabled && p.configured,
         ),
       trackAI: () => {
-        const p = system.providers.find((p) => p.id === system.primary);
+        const p = system.providers.find((x) => x.id === system.primary);
+        if (!p) return;
         const request = {
           name: p.name,
           model: p.model,
@@ -857,6 +1029,79 @@ export default function App({ initial }: any) {
       </button>
     );
   };
+  const brandLogo = system.settings.logo || system.settings.platform || "ArchiTrial";
+  const onUserSync = (updated: Account[], oldAccounts: Account[], transferMap?: Record<string, string>) => {
+    const nameChanges = new Map<string, string>();
+    updated.forEach((u) => {
+      const old = oldAccounts.find((x) => x.id === u.id);
+      if (old && old.name !== u.name) nameChanges.set(old.name, u.name);
+    });
+    if (!nameChanges.size && !transferMap) return;
+    setRecords((prev) => {
+      const base = prev[demos[0].id];
+      if (!base) return prev;
+      let nextBase: any = { ...base };
+      if (base.classMeta) {
+        const cm = { ...base.classMeta };
+        Object.keys(cm).forEach((code) => {
+          const cur = cm[code] || {};
+          const ownerId = cur.ownerId || demos[1].id;
+          if (transferMap?.[ownerId]) {
+            const target = accounts.find((a) => a.id === transferMap[ownerId]);
+            cm[code] = { ...cur, ownerId: transferMap[ownerId], ownerName: target?.name || cur.ownerName };
+          } else {
+            const hit = updated.find((u) => u.id === ownerId);
+            if (hit && cur.ownerName !== hit.name) cm[code] = { ...cur, ownerName: hit.name };
+          }
+        });
+        nextBase.classMeta = cm;
+      }
+      if (transferMap && base.meta) {
+        const mm = { ...base.meta };
+        Object.keys(mm).forEach((t) => {
+          const oid = mm[t]?.ownerId || demos[1].id;
+          if (transferMap[oid]) mm[t] = { ...mm[t], ownerId: transferMap[oid] };
+        });
+        nextBase.meta = mm;
+      }
+      if (nameChanges.size) {
+        const renameVal = (s: string) => nameChanges.get(s) || s;
+        if (base.members) nextBase.members = base.members.map(renameVal);
+        if (base.enrollments) nextBase.enrollments = base.enrollments.map((e) => ({ ...e, name: renameVal(e.name) }));
+        if (base.groupMeta) {
+          const gm = { ...base.groupMeta };
+          Object.keys(gm).forEach((gid) => {
+            const g = gm[gid];
+            gm[gid] = {
+              ...g,
+              ...(g.members ? { members: g.members.map(renameVal) } : {}),
+              ...(g.leader ? { leader: renameVal(g.leader) } : {}),
+            };
+          });
+          nextBase.groupMeta = gm;
+        }
+      }
+      return { ...prev, [demos[0].id]: nextBase };
+    });
+  };
+  if (account && role !== 2 && system.settings.maintenance) {
+    return (
+      <main className="min-h-screen grid place-items-center p-5">
+        <div className="box max-w-md stack">
+          <Logo label={brandLogo} />
+          <ShieldAlert className="amber" />
+          <h1>Hệ thống đang bảo trì</h1>
+          <p>{system.settings.message || "Hệ thống tạm dừng để bảo trì."}</p>
+          {system.settings.schedule && (
+            <small className="muted">Lịch dự kiến: {new Date(system.settings.schedule).toLocaleString("vi-VN")}</small>
+          )}
+          <div className="row">
+            <button className="primary" onClick={logout}>Đăng xuất</button>
+          </div>
+        </div>
+      </main>
+    );
+  }
   return (
     <>
       <header className="top row">
@@ -865,7 +1110,7 @@ export default function App({ initial }: any) {
           style={{ color: "var(--text)" }}
           onClick={() => go("landing")}
         >
-          <Logo />
+          <Logo label={brandLogo} />
         </button>
         <span className="sep" />
         <button
@@ -884,7 +1129,7 @@ export default function App({ initial }: any) {
               ? "Thiết kế kiến trúc"
               : role === 2
                 ? "Hệ thống"
-                : cls[0]}
+                : cls[0] || "Lớp học"}
         </button>
         <ChevronRight size={15} className="muted crumb" />
         <strong className="truncate text-sm">{editor ? title : current}</strong>
@@ -904,7 +1149,7 @@ export default function App({ initial }: any) {
         <div className="grow" />
         {!editor && (
           <span className="crumb">
-            <Badge tone="brand">{roles[role]}</Badge>
+            <Badge tone={`ad-roleBadge-${role}`}>{roles[role]}</Badge>
           </span>
         )}
         <button className="topsearch" onClick={() => M("Tìm kiếm")}>
@@ -925,6 +1170,11 @@ export default function App({ initial }: any) {
           )}
           onClick={() => M("Thông báo")}
         />
+        <IconBtn
+          icon={dark ? Sun : Moon}
+          label={dark ? "Giao diện sáng" : "Giao diện tối"}
+          onClick={theme}
+        />
         <span className="sep" />
         <AccountMenu account={account!} go={go} logout={logout} />
       </header>
@@ -933,25 +1183,30 @@ export default function App({ initial }: any) {
           aria-label="Điều hướng chính"
           className={"rail " + (editor ? "slim" : "")}
         >
-          {links.map(([id, label, I], i) => (
+          {links
+            .filter(
+              ([id]) =>
+                !(role === 0 && (id === "compare" || id === "submit")) &&
+                !(role === 1 && id === "create"),
+            )
+            .map(([id, label, I], i) => (
             <div key={id} className="contents">
               {id === "editor" && <hr />}
-              {action(I, label, () => go(id), id === page)}
+              {action(
+                I,
+                label,
+                () => {
+                  if (id === "grade") setGradeOpened(false);
+                  go(id);
+                },
+                id === page,
+              )}
             </div>
           ))}
           <div className="grow" />
-          <div className="railsearch">
-            {action(Search, "Tìm kiếm", () => M("Tìm kiếm"))}
-          </div>
-          {action(
-            dark ? Sun : Moon,
-            dark ? "Giao diện sáng" : "Giao diện tối",
-            theme,
-          )}
           {action(CircleHelp, "Trợ giúp và tài liệu", () =>
             M("Trợ giúp và tài liệu"),
           )}
-          {action(LogOut, "Đăng xuất", logout)}
         </nav>
         <main
           className="workspace"
@@ -962,6 +1217,11 @@ export default function App({ initial }: any) {
             }
           }}
         >
+          {role !== 2 && system.settings.schedule && new Date(system.settings.schedule) > new Date() && (
+            <div className="notice amber mx-6 mt-4" role="status">
+              Thông báo bảo trì sắp tới ({new Date(system.settings.schedule).toLocaleString("vi-VN")}): {system.settings.message || "Hệ thống sẽ tạm ngừng trong thời gian bảo trì."}
+            </div>
+          )}
           {role === 0 && (
             <div className="h-full" hidden={!editor}>
               <Editor
@@ -983,31 +1243,82 @@ export default function App({ initial }: any) {
                   scenario:
                     brief.rate || data.scenario || system.simulation.rate,
                   components: system.catalog,
-                  onRun: (graph) => {
+                  onRun: (graph, detailed) => {
                     const rate = Number(
-                      brief.rate || data.scenario || system.simulation.rate,
+                      detailed?.rate || brief.rate || data.scenario || system.simulation.rate,
                     );
                     const design =
                       !saved || title + " v" + version !== data.versions.at(-1)
                         ? title + " v" + (version + 1)
                         : data.versions.at(-1);
+                    const fallback = simulate(graph, rate);
+                    const worstNode = detailed?.nodeStats?.[0];
+                    const errMsg =
+                      graph.nodes.length && graph.edges.length
+                        ? ""
+                        : "Thiết kế chưa có thành phần được kết nối.";
+                    log(account, "Chạy mô phỏng", "simulation", design, `${rate} req/s${errMsg ? " · Lỗi" : ""}`, errMsg ? "Thất bại" : "Thành công");
+                    setSystem((prev) => ({
+                      ...prev,
+                      runs: prev.runs.map((r, i) =>
+                        i === prev.runs.length - 1
+                          ? { ...r, count: r.count + 1, failed: r.failed + (errMsg ? 1 : 0) }
+                          : r,
+                      ),
+                    }));
                     update({
                       simRuns: [
                         {
-                          id: "RUN-" + Date.now().toString(36).toUpperCase(),
-                          at: now(),
+                          ...(detailed || {}),
+                          id: detailed?.id || "RUN-" + Date.now().toString(36).toUpperCase(),
+                          at: detailed?.at || now(),
                           design,
                           task: data.task,
                           rate,
-                          ...simulate(graph, rate),
-                          error:
-                            graph.nodes.length && graph.edges.length
-                              ? ""
-                              : "Thiết kế chưa có thành phần được kết nối.",
+                          duration: Number(brief.duration || system.simulation.duration || 600),
+                          warmup: Number(brief.warmup || system.simulation.warm || 30),
+                          modelVersion: "des-web-1.0",
+                          avg: detailed?.avg ?? fallback.avg,
+                          p95: detailed?.p95 ?? fallback.p95,
+                          p99: detailed ? Math.round(detailed.p95 * 1.18) : fallback.p99,
+                          tput: detailed?.tput ?? fallback.tput,
+                          completion: detailed?.completion ?? fallback.completion,
+                          queue: worstNode?.maxQueue ?? fallback.queue,
+                          cpu: worstNode?.util ?? fallback.cpu,
+                          ram: fallback.ram,
+                          bottleneck: worstNode?.name || fallback.bottleneck,
+                          error: errMsg,
                         },
                         ...(data.simRuns || []),
                       ],
                     });
+                  },
+                  resourceBudget: system.settings.maxCpu || 32,
+                  rateFixed: brief.ratePolicy === "Cố định",
+                  onReportIssue: (reason, sim) => {
+                    const incId = uid("INC");
+                    const time = now();
+                    const entry = {
+                      id: incId,
+                      title: `[Mô phỏng] ${reason}`,
+                      description: `Báo cáo từ sinh viên ${account!.name} · Lượt chạy ${sim?.id || "—"} · Thiết kế ${title} v${version} (${sim?.rate || "—"} req/s, p95 ${sim?.p95 ?? "—"} ms).`,
+                      severity: "Trung bình",
+                      status: "Mới mở",
+                      reporter: account!.name,
+                      assignee: "Chưa phân công",
+                      created: time,
+                      updated: time,
+                      resolution: "",
+                      timeline: [{ actor: account!.name, time, action: "Tạo sự cố", note: reason }],
+                      evidence: sim?.id || "",
+                      archived: false,
+                    };
+                    setSystem((prev) => ({
+                      ...prev,
+                      reports: [entry, ...prev.reports],
+                      logs: [audit(account, "Báo cáo sự cố mô phỏng", "reports", incId, reason), ...prev.logs],
+                    }));
+                    notify(`Đã gửi báo cáo sự cố ${incId} cho Quản trị viên`);
                   },
                   issues: (graph) =>
                     ["required", "restricted"].flatMap((key) =>
@@ -1036,18 +1347,154 @@ export default function App({ initial }: any) {
                       : {}),
                   },
                   can,
-                  cls: cls[0],
+                  cls: (data.projects?.find((p) => p.id === data.activeProject)?.classCode) || cls[0],
+                  groupLabel: data.myGroup ? (data.groupMeta?.[data.myGroup]?.name || data.myGroup) : "Cá nhân",
+                  projects: data.projects || [
+                    {
+                      id: "PRJ-1",
+                      name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(/ v\d+$/, ""),
+                      task: data.task,
+                      classCode: cls[0],
+                      status: "Đang làm",
+                      created: data.versionMeta?.[0]?.at || "",
+                      updated: "",
+                      report: "",
+                    },
+                  ],
+                  activeProject: data.activeProject || (data.projects?.[0]?.id ?? "PRJ-1"),
+                  versions: data.versions || [],
+                  simRuns: data.simRuns || [],
+                  allSnapshots: data.allSnapshots || data.snapshots || [],
+                  onOpenProject: (p) => {
+                    const existing = data.projects || [
+                      {
+                        id: "PRJ-1",
+                        name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(/ v\d+$/, ""),
+                        task: data.task,
+                        classCode: cls[0],
+                        status: "Đang làm",
+                        created: data.versionMeta?.[0]?.at || "",
+                        updated: "",
+                        report: "",
+                      },
+                    ];
+                    const activeId = data.activeProject || existing[0].id;
+                    if (p.id === activeId) return;
+                    const snap = {
+                      versions: data.versions,
+                      versionMeta: data.versionMeta || {},
+                      ...Object.fromEntries((data.versions || []).map((_, i) => ["v" + (i + 1), data["v" + (i + 1)]])),
+                    };
+                    const next = p.design || {
+                      versions: [p.name + " v1"],
+                      versionMeta: {},
+                      v1: data["v" + version],
+                    };
+                    const change: any = {
+                      task: p.task || data.task,
+                      versions: next.versions,
+                      versionMeta: next.versionMeta || {},
+                      activeProject: p.id,
+                      editorKey: Date.now(),
+                      projects: existing.map((x) =>
+                        x.id === activeId
+                          ? { ...x, design: snap }
+                          : x.id === p.id
+                            ? { ...x, design: undefined }
+                            : x,
+                      ),
+                    };
+                    for (let i = 1; i <= Math.max((data.versions || []).length, next.versions.length); i++)
+                      change["v" + i] = next["v" + i];
+                    update(change);
+                  },
+                  onSaveReport: (projectId, reportText) => {
+                    const existing = data.projects || [
+                      {
+                        id: "PRJ-1",
+                        name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(/ v\d+$/, ""),
+                        task: data.task,
+                        classCode: cls[0],
+                        status: "Đang làm",
+                        created: data.versionMeta?.[0]?.at || "",
+                        updated: "",
+                        report: "",
+                      },
+                    ];
+                    update({
+                      projects: existing.map((x) =>
+                        x.id === projectId
+                          ? { ...x, report: reportText, updated: now() }
+                          : x,
+                      ),
+                    });
+                    notify("Đã lưu báo cáo của nhóm");
+                  },
+                  onSaveSheets: (projectId, nextSheets) => {
+                    const existing = data.projects || [
+                      {
+                        id: "PRJ-1",
+                        name: (data.versions?.at(-1) || "Three-Tier Architecture").replace(/ v\d+$/, ""),
+                        task: data.task,
+                        classCode: cls[0],
+                        status: "Đang làm",
+                        created: data.versionMeta?.[0]?.at || "",
+                        updated: "",
+                        report: "",
+                      },
+                    ];
+                    update({
+                      projects: existing.map((x) =>
+                        x.id === projectId
+                          ? { ...x, sheets: nextSheets, updated: now() }
+                          : x,
+                      ),
+                    });
+                  },
+                  renderSubmit: (close) => (
+                    <CohortReview
+                      {...props}
+                      page="submit"
+                      go={(dest, run) => {
+                        close();
+                        go(dest, run);
+                      }}
+                    />
+                  ),
+                  renderCompare: (close) => (
+                    <>
+                      <SimRuns
+                        list={data.simRuns}
+                        compare={true}
+                        save={(simRuns) => update({ simRuns })}
+                      />
+                      <h2>Dữ liệu mẫu</h2>
+                      <Analytics
+                        key={data.run || 0}
+                        compare={true}
+                        go={(dest, run) => {
+                          close();
+                          go(dest, run);
+                        }}
+                        initial={data.run || 0}
+                        role={role}
+                      />
+                    </>
+                  ),
                 }}
               />
             </div>
           )}
-          {role === 1 && gradingPage && unit && (
+          {role === 1 && gradingPage && unit && page === "assistant" && (
             <div className="row flex-wrap px-6 pt-4">
               <label>
                 Bài nộp của
                 <select
                   value={unit.id}
-                  onChange={(e) => setViewing(e.target.value)}
+                  onChange={(e) => {
+                    setViewing(e.target.value);
+                    setGradeTask("");
+                  }}
                 >
                   {submitted.map((u) => (
                     <option key={u.id} value={u.id}>
@@ -1128,6 +1575,7 @@ export default function App({ initial }: any) {
                   log,
                   assignedClasses,
                   records,
+                  onUserSync,
                   go: (target, filters = {}) => {
                     go(target);
                     setFilter(filters);
@@ -1148,9 +1596,6 @@ export default function App({ initial }: any) {
                     : "")
                 }
                 {...props}
-                reviewers={accounts
-                  .filter((x) => x.role === 1)
-                  .map((x) => x.name)}
               />
             )
           )}
@@ -1206,6 +1651,7 @@ export default function App({ initial }: any) {
                           update({
                             class: classes.findIndex((c) => t.includes(c[0])),
                           });
+                        if (id === "grade") setGradeOpened(false);
                         go(id);
                       }}
                     >
@@ -1220,6 +1666,33 @@ export default function App({ initial }: any) {
                 items={inbox}
                 state={noteState}
                 go={go}
+                onAnswerInvite={
+                  role === 0
+                    ? (req, status) => {
+                        const nextReqs = (data.groupRequests || []).map((x) =>
+                          x.id === req.id ? { ...x, status } : x,
+                        );
+                        if (status === "Đã chấp nhận") {
+                          const g = { members: [], leader: "", max: 5, status: "Đang mở", ...seed[req.group], ...data.groupMeta?.[req.group] };
+                          if (g.status !== "Đang mở" || g.members.length >= g.max) {
+                            notify("Nhóm đã đầy hoặc không nhận thành viên");
+                            return;
+                          }
+                          if (data.myGroup) {
+                            notify("Bạn đã thuộc một nhóm trong lớp này");
+                            return;
+                          }
+                          update({
+                            groupMeta: { ...data.groupMeta, [req.group]: { ...g, members: [...g.members, "@me"] } },
+                            groupRequests: nextReqs,
+                          });
+                        } else {
+                          update({ groupRequests: nextReqs });
+                        }
+                        notify("Đã cập nhật lời mời: " + status);
+                      }
+                    : undefined
+                }
                 save={(v) =>
                   role === 2
                     ? setSystem((prev) => ({

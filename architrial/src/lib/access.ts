@@ -21,6 +21,7 @@ import {
   TriangleAlert,
   FilePlus2,
   BookOpenCheck,
+  ListChecks,
 } from "lucide-react";
 const nav = [
   ["home", "Tổng quan", LayoutDashboard],
@@ -41,9 +42,10 @@ const instructorNav = [
   ["members", "Thành viên lớp", Users],
   ["groups", "Quản lý nhóm", UsersRound],
   ["task", "Quản lý bài tập", ClipboardList],
+  ["rubrics", "Quản lý Rubric", ListChecks],
   ["create", "Tạo bài tập", FilePlus2],
   ["submit", "Xét duyệt bài nộp", Send],
-  ["grade", "Chấm điểm và tiêu chí", BookOpenCheck],
+  ["grade", "Chấm điểm", BookOpenCheck],
   ["assistant", "Trợ lý phản hồi AI", Sparkles],
   ["rank", "Quản lý xếp hạng", Trophy],
   ["reports", "Báo cáo", BarChart3],

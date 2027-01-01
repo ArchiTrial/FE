@@ -280,13 +280,77 @@
   align-items: center;
   gap: 5px;
   white-space: nowrap;
-  background: color-mix(in srgb, currentColor 9%, transparent);
+  background: color-mix(in srgb, currentColor 11%, transparent);
   padding: 4px 8px;
-  border-radius: 5px;
+  border-radius: 6px;
   width: fit-content;
 }
 .brand {
   color: var(--accent);
+}
+.badge.blue {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+}
+.badge.violet {
+  background: rgba(124, 58, 237, 0.12);
+  color: #6d28d9;
+}
+.badge.teal {
+  background: rgba(13, 148, 136, 0.13);
+  color: #0f7666;
+}
+.badge.orange {
+  background: rgba(234, 88, 12, 0.13);
+  color: #c2410c;
+}
+.badge.slate {
+  background: rgba(100, 116, 139, 0.13);
+  color: #475569;
+}
+.badge.ad-roleBadge-0 {
+  background: rgba(89, 77, 232, 0.13);
+  color: #463ac9;
+}
+.badge.ad-roleBadge-1 {
+  background: rgba(36, 173, 153, 0.15);
+  color: #0f7666;
+}
+.badge.ad-roleBadge-2 {
+  background: rgba(244, 170, 73, 0.2);
+  color: #9a5b00;
+}
+:root.dark .badge.blue {
+  background: rgba(96, 165, 250, 0.2);
+  color: #93c5fd;
+}
+:root.dark .badge.violet {
+  background: rgba(167, 139, 250, 0.2);
+  color: #c4b5fd;
+}
+:root.dark .badge.teal {
+  background: rgba(45, 212, 191, 0.2);
+  color: #5eead4;
+}
+:root.dark .badge.orange {
+  background: rgba(251, 146, 60, 0.2);
+  color: #fdba74;
+}
+:root.dark .badge.slate {
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+:root.dark .badge.ad-roleBadge-0 {
+  background: rgba(130, 122, 255, 0.22);
+  color: #c4bfff;
+}
+:root.dark .badge.ad-roleBadge-1 {
+  background: rgba(45, 212, 191, 0.2);
+  color: #6ee7d4;
+}
+:root.dark .badge.ad-roleBadge-2 {
+  background: rgba(251, 191, 36, 0.22);
+  color: #fcd34d;
 }
 .logo {
   font-size: 21px;
@@ -1608,3 +1672,376 @@ td:first-child {
 @media (max-height: 730px) { .dock { bottom: 9px; } }
 
 .bell[data-count]:after { content: attr(data-count); box-sizing: border-box; width: auto; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; top: 0; right: 0; color: #fff; font-size: 10px; font-weight: 700; line-height: 14px; }
+
+.classJoinBar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.classJoinBar > svg {
+  flex: none;
+  color: var(--accent);
+}
+.classJoinBar input {
+  width: 240px;
+  max-width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--control-line);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.classJoinBar input::placeholder {
+  color: var(--muted);
+  font-weight: 450;
+}
+.classJoinBtn {
+  height: 40px;
+  padding: 0 22px;
+  border-radius: 10px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: none;
+}
+.classJoinBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, #000);
+  color: #fff;
+}
+.classJoinBtn:disabled {
+  background: color-mix(in srgb, var(--muted) 42%, var(--surface));
+  color: color-mix(in srgb, #fff 90%, transparent);
+  opacity: 1;
+}
+.classCardGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  gap: 18px;
+}
+.classCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 20px 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  transition: border-color 0.16s, box-shadow 0.16s;
+}
+.classCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.classCard h2 {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.classCardMeta {
+  color: var(--muted);
+  font-size: 13px;
+}
+.classCardStats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 2px;
+}
+.classCard hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 6px 0 4px;
+}
+.classCardOpen {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 9px;
+  border: none;
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: none;
+}
+.classCardOpen:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  color: var(--accent);
+}
+.gradeFilterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.gradeFilterBar .gradeSearch {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+.gradeFilterBar .gradeSearch svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.gradeFilterBar .gradeSearch input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px 0 36px;
+  border-radius: 10px;
+  border: 1px solid var(--control-line);
+  background: var(--surface);
+  color: var(--text);
+}
+.gradeFilterBar select {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--control-line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+}
+.gradeCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.gradeCardCount {
+  color: var(--muted);
+  font-size: 13px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+@media (max-width: 660px) {
+  .classJoinBar {
+    flex-wrap: wrap;
+  }
+  .classJoinBar input {
+    flex: 1 1 180px;
+  }
+  .gradeCardCount {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+.peerGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr);
+  gap: 18px;
+}
+.peerCard {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: 22px;
+  border-radius: 16px;
+}
+.peerCard h2 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+}
+.peerMembers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.peerMemberPill {
+  position: relative;
+  height: 36px;
+  padding: 0 12px 0 5px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  font-weight: 550;
+  font-size: 13px;
+}
+.peerMemberPill.active {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--accent);
+}
+.peerAvatar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  flex: none;
+}
+.peerDoneDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.peerCriteria {
+  display: grid;
+  gap: 12px;
+}
+.peerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.peerRow strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.peerStars {
+  display: flex;
+  gap: 4px;
+}
+.peerStar {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--control-line);
+}
+.peerStar:hover:not(:disabled) {
+  background: transparent;
+  color: #e6a100;
+}
+.peerStar.on {
+  color: #e6a100;
+}
+.peerTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.peerTag {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.peerTag.on {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--accent);
+}
+.peerNote {
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--control-line);
+  background: var(--surface);
+  color: var(--text);
+}
+.peerSubmit {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: none;
+}
+.peerSubmit:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, #000);
+  color: #fff;
+}
+.peerSubmit:disabled {
+  background: color-mix(in srgb, var(--muted) 42%, var(--surface));
+  color: color-mix(in srgb, #fff 90%, transparent);
+  opacity: 1;
+}
+.peerRadarWrap {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.peerRadar {
+  width: 100%;
+  max-width: 280px;
+}
+.peerLegend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.peerLegend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.peerLegend i {
+  width: 12px;
+  height: 9px;
+  border-radius: 2px;
+}
+@media (max-width: 900px) {
+  .peerGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.edSideTabs {
+  display: flex;
+  gap: 4px;
+  padding: 2px;
+  background: var(--bg);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.edSideTabs button {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.edSideTabs button.active {
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: var(--shadow);
+}

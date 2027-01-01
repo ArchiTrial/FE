@@ -3,8 +3,8 @@ import { initial } from "@/features/editor/Editor";
 import { sample } from "./Review";
 
 // Trạng thái chấm được lưu riêng cho từng bài tập trong record.grading.
-const SCOPED = ["published", "review", "draft", "private", "appeal", "history", "aiLog"];
-const BLANK = { published: null, review: null, draft: null, private: null, appeal: null, history: [], aiLog: [] };
+const SCOPED = ["published", "review", "draft", "private", "appeal", "history", "aiLog", "gradeVersions"];
+const BLANK = { published: null, review: null, draft: null, private: null, appeal: null, history: [], aiLog: [], gradeVersions: [] };
 const SAMPLE = { snapshots: [{ ...sample, group: "A02", demo: true, at: "2026-06-23T20:15", graph: initial }] };
 
 export function gradingOf(record: any) {

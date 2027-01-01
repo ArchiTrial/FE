@@ -11,8 +11,19 @@ export const roster = (data, classes) =>
   data.enrollments ||
   [data.members[0], ...others].map((name, i) => ({ id: "E" + i, name, sid: "SE19000" + i, email: `sv${i}@demo.edu.vn`, code: classes[0]?.[0], date: "2026-05-11", status: ON, note: "" }));
 
-export default function Students({ data, update, classes, notify, can }) {
+export default function Students({ data, update, classes, notify, can, go }) {
   const [form, setForm] = useState<any>(null), [sel, setSel] = useState(""), [ask, setAsk] = useState(false);
+  if (!classes.length) {
+    return (
+      <div className="stack">
+        <h1>Sinh viên</h1>
+        <div className="box stack">
+          <p>Bạn chưa có lớp học nào. Hãy tạo lớp trước khi quản lý sinh viên.</p>
+          <div className="row"><button className="primary" onClick={() => go?.("class")}>Mở Lớp học của tôi</button></div>
+        </div>
+      </div>
+    );
+  }
   const me = data.members[0], main = classes[0]?.[0];
   const raw = (n) => (n === me ? "@me" : n);
   const info = (id) => ({ max: 5, members: [], leader: "", ...seed[id], ...data.groupMeta?.[id] });

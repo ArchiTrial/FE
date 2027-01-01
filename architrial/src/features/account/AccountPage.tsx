@@ -97,7 +97,7 @@ export function AccountMenu({ account, go, logout }) {
           <div className="identityLine">
             <strong>{account.name}</strong>
             <small>{account.email}</small>
-            <Badge tone="brand">{roles[account.role]}</Badge>
+            <Badge tone={`ad-roleBadge-${account.role}`}>{roles[account.role]}</Badge>
           </div>
           <hr />
           <button
@@ -842,8 +842,8 @@ export default function AccountPage(props) {
             <div className="identityLine grow">
               <div className="row">
                 <h2>{a.name}</h2>
-                <Badge tone="brand">{roles[a.role]}</Badge>
-                <Badge>
+                <Badge tone={`ad-roleBadge-${a.role}`}>{roles[a.role]}</Badge>
+                <Badge tone={a.active ? "green" : "amber"}>
                   <CircleCheck />
                   {a.active ? "Đang hoạt động" : "Tạm khóa"}
                 </Badge>

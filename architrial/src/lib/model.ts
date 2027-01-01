@@ -10,7 +10,7 @@ export const modules={users:'Người dùng',roles:'Vai trò',class:'Lớp học
 export const actions=['Xem','Tạo','Chi tiết','Sửa','Xóa','Duyệt','Xuất','Quản lý']
 // Each digit is an allowed action index. Other cells stay locked to the role boundary.
 export const policy=[{class:'02',groups:'02',task:'02',submit:'0123',grade:'02',editor:'01234',simulation:'012',analytics:'026'}, {class:'0123',groups:'0123',task:'0123',submit:'025',grade:'0235',analytics:'02'}, {users:'0123467',roles:'0237',catalog:'0123467',simulation:'012347',ai:'012347',system:'0237',logs:'026',reports:'012347',health:'027'}]
-export const routeModule={group:'groups',members:'groups',create:'task',run:'simulation',projects:'editor',compare:'analytics',rank:'analytics',assistant:'grade'}
+export const routeModule={group:'groups',members:'groups',create:'task',rubrics:'grade',run:'simulation',projects:'editor',compare:'analytics',rank:'analytics',assistant:'grade'}
 export function allowed(system,role,page,action=0){const key=routeModule[page]||page;return !Object.hasOwn(modules,key)||!!system.permissions[role]?.[key]?.includes(String(action))}
 export const categories=['Máy khách','Ứng dụng','Dữ liệu','Hạ tầng']
 export const names=['Web Client','Mobile Client','Application Server','API Gateway','Load Balancer','Database','Cache','Storage','Message Queue','External Service']

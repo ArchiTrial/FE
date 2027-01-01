@@ -10,11 +10,14 @@ import { demos } from "@/lib/access";
 import Classes from "./Classes";
 import TeacherHome from "./TeacherHome";
 import { useState } from "react";
+import { LogIn, Users, ArrowLeft } from "lucide-react";
 import { Badge, Field, Metrics, Modal, Table, Tabs } from "@/components/ui";
 
 
 import Assignments from "./Assignments";
-import Groups from "./Groups";
+import Groups, { GONE, seed as groupSeed } from "./Groups";
+import PeerReview from "./PeerReview";
+import { initial as defaultGraph } from "@/features/editor/Editor";
 import Rubrics, { rubricFor } from "./Rubrics";
 import Analytics, { runs } from "./Analytics";
 import Review from "./Cohort";
@@ -27,9 +30,14 @@ export const classes = [
 const instructor = "ThS. Trần Đức Huy",
   due = "23:59 · 24/06/2026";
 export default function Pages(props) {
-  const { page, role, data: d, update, go, notify, cls, classes, setClasses, account } = props;
+  const { page, role, data: d, update, go, notify, cls, classes, setClasses, account, openedClass = "", setOpenedClass } = props;
   const [dialog, M] = useState(""),
     [text, T] = useState(""),
+    [joinCode, setJoinCode] = useState(""),
+    [taskDetail, setTaskDetail] = useState(""),
+    [pendingTask, setPendingTask] = useState<{ title: string; code: string } | null>(null),
+    [projectName, setProjectName] = useState(""),
+    [projectErr, setProjectErr] = useState(""),
     [scenario, U] = useState(d.scenario || String(props.rate)), [rubric, W] = useState(d.rubric || "P95 ≤ 300 ms, hoàn tất ≥ 95%");
   const open = (t) => {
       M(t);
@@ -53,8 +61,65 @@ export default function Pages(props) {
         {manage("Thêm thành viên")}
       </>
     ),
-    groups = <Groups d={d} role={role} update={update} notify={notify} can={props.can} code={cls[0]} />,
-    tasks = <Assignments d={d} role={role} update={update} go={go} can={props.can} cls={cls} classes={classes} />,
+    groups = <Groups d={d} role={role} update={update} notify={notify} can={props.can} code={cls[0]} hideRequests />,
+    designSnapshot = () => ({ versions: d.versions, versionMeta: d.versionMeta || {}, ...Object.fromEntries((d.versions || []).map((_, i) => ["v" + (i + 1), d["v" + (i + 1)]])) }),
+    startTask = (title: string, classCode?: string) => {
+      const code = classCode && classCode !== "Tất cả lớp" ? classCode : cls[0];
+      setProjectName("");
+      setProjectErr("");
+      setPendingTask({ title, code });
+    },
+    confirmStartTask = (e) => {
+      e.preventDefault();
+      if (!pendingTask) return;
+      const name = projectName.trim();
+      if (!name) return setProjectErr("Vui lòng nhập tên dự án.");
+      const existingProjects = d.projects || [{ id: "PRJ-1", name: d.versions.at(-1).replace(/ v\d+$/, ""), task: d.task, classCode: cls[0], status: "Đang làm", created: d.versionMeta?.[0]?.at || "", updated: "", report: "" }];
+      if (existingProjects.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+        return setProjectErr("Tên dự án đã tồn tại.");
+      }
+      if ((d.allSnapshots || []).some((s) => s.design?.replace(/ v\d+$/, "").toLowerCase() === name.toLowerCase())) {
+        return setProjectErr("Tên này đã dùng trong bài nộp.");
+      }
+      const { title, code } = pendingTask;
+      const activeId = d.activeProject || existingProjects[0].id;
+      const nowIso = new Date().toISOString();
+      const newGraph = structuredClone(defaultGraph);
+      const newSheet = { id: "s-1", name: "A · " + name, graph: newGraph };
+      const newId = "PRJ-" + Date.now().toString(36).toUpperCase();
+      const newProj = {
+        id: newId,
+        name,
+        task: title,
+        classCode: code,
+        status: "Đang làm",
+        created: nowIso,
+        updated: nowIso,
+        report: "",
+        sheets: [newSheet],
+        activeSheetId: newSheet.id,
+      };
+      const change: any = {
+        task: title,
+        versions: [name + " v1"],
+        versionMeta: { 0: { author: account?.name, at: nowIso } },
+        v1: newGraph,
+        activeProject: newId,
+        editorKey: Date.now(),
+        projects: [
+          ...existingProjects.map((x) => (x.id === activeId ? { ...x, design: designSnapshot() } : x)),
+          newProj,
+        ],
+      };
+      for (let i = 2; i <= (d.versions || []).length; i++) change["v" + i] = undefined;
+      update(change);
+      setPendingTask(null);
+      setProjectName("");
+      setProjectErr("");
+      notify(`Đã tạo dự án “${name}”`);
+      go("editor");
+    },
+    tasks = <Assignments d={d} role={role} update={update} go={go} can={props.can} cls={page === "task" && role === 0 ? null : cls} classes={classes} onStart={role === 0 ? startTask : undefined} detailTitle={page === "task" ? taskDetail : ""} onOpenDetail={page === "task" ? setTaskDetail : undefined} components={props.components} resourceBudget={props.resourceBudget || 32} maxDuration={props.maxDuration || 3600} maxFileMb={props.maxFileMb || 10} scenarios={props.scenarios || []} aiEnabled={props.aiEnabled} aiConfig={props.aiConfig} aiTemplates={props.aiTemplates || []} trackAI={props.trackAI} account={account} notify={notify} />,
     history = (
       <Table
         heads="Mã lượt mô phỏng|Thiết kế|Trạng thái"
@@ -64,8 +129,8 @@ export default function Pages(props) {
         }}
       />
     ),
-    rank = <Ranking data={d} update={update} role={role} />,
-    oldRank = <Ranking {...props} />;
+    rank = <Ranking data={d} update={update} role={role} classes={classes} account={account} />,
+    oldRank = <Ranking {...props} classes={classes} account={account} />;
   const content = () => {
     switch (page) {
       case "projects":
@@ -84,12 +149,17 @@ export default function Pages(props) {
       case "groups":
         return (
           <>
-            <h1>Quản lý nhóm · {cls[0]}</h1>
-            {groups}
+            <h1>Quản lý nhóm · {cls[0] || "Chưa có lớp"}</h1>
+            {cls[0] ? groups : (
+              <div className="box stack">
+                <p>Chưa có lớp học nào. Hãy tạo lớp trước khi quản lý nhóm.</p>
+                <div className="row"><button className="primary" onClick={() => go("class")}>Mở Lớp học của tôi</button></div>
+              </div>
+            )}
           </>
         );
       case "create":
-        return <Assignments d={d} role={role} update={update} go={go} can={props.can} classes={classes} creating />;
+        return <Assignments d={d} role={role} update={update} go={go} can={props.can} classes={classes} components={props.components} resourceBudget={props.resourceBudget || 32} maxDuration={props.maxDuration || 3600} maxFileMb={props.maxFileMb || 10} scenarios={props.scenarios || []} aiEnabled={props.aiEnabled} aiConfig={props.aiConfig} aiTemplates={props.aiTemplates || []} trackAI={props.trackAI} account={account} notify={notify} creating />;
       case "reports":
         return role === 1 ? <Reports data={d} classes={classes} /> : null;
       case "assistant":
@@ -97,14 +167,14 @@ export default function Pages(props) {
       case "run":
       case "compare":
         return <><h1>{page === "compare" ? "So sánh lượt chạy" : "Lượt mô phỏng"}</h1><SimRuns list={d.simRuns} compare={page === "compare"} save={(simRuns) => update({ simRuns })} /><h2>Dữ liệu mẫu</h2><Analytics key={d.run || 0} compare={page === "compare"} go={go} initial={d.run || 0} role={role} />{page === "run" && <RunHistory go={go} />}</>;
+      case "rubrics":
+        return role === 1 ? (
+          <>
+            <h1>Quản lý Rubric</h1>
+            <Rubrics data={d} update={update} notify={notify} can={props.can} />
+          </>
+        ) : null;
       case "grade":
-        if (role === 1)
-          return (
-            <Tabs items={["Chấm điểm", "Rubric"]}>
-              <Review {...props} />
-              <Rubrics data={d} update={update} notify={notify} can={props.can} />
-            </Tabs>
-          );
         return <Review {...props} />;
       case "submit":
         return <Review {...props} />;
@@ -134,7 +204,7 @@ export default function Pages(props) {
               <div className="pair">
                 <div className="box stack">
                   <h2>Hạn nộp</h2>
-                  {todo.length ? todo.map((t) => <button key={t.title} onClick={() => { update({ task: t.title }); go("task"); }}>{t.title}: {left(t.due)}</button>) : <p>Không còn bài chờ nộp.</p>}
+                  {todo.length ? todo.map((t) => <button className="whitespace-normal text-left h-auto py-2 justify-start w-full" key={t.title} onClick={() => { update({ task: t.title }); go("task"); }}>{t.title}: {left(t.due)}</button>) : <p>Không còn bài chờ nộp.</p>}
                 </div>
                 <div className="box stack">
                   <h2>Nhóm của tôi</h2>
@@ -143,7 +213,7 @@ export default function Pages(props) {
                 </div>
               </div>
               <h2>Lớp học</h2>
-              <Table heads="Mã lớp|Tên lớp|Giảng viên" rows={classes.map((c) => [...c, instructor])} open={(i) => { update({ class: i }); go("class"); }} />
+              <Table heads="Mã lớp|Tên lớp|Giảng viên" rows={classes.map((c) => [...c, instructor])} open={(i) => { update({ class: i }); go("class"); setOpenedClass?.(classes[i][0]); }} />
               <h2>Mô phỏng gần đây</h2>
               {done.length ? <Table heads="Mã lượt|Thiết kế|P95" rows={done.slice(0, 3).map((r) => [r.id, r.design, r.p95 + " ms"])} open={() => go("run")} /> : <p>Chưa có lượt mô phỏng.</p>}
               <h2>Thông báo gần đây</h2>
@@ -155,76 +225,142 @@ export default function Pages(props) {
         }
       case "class":
         if (role === 1) return <Classes {...props} data={d} />;
-        return (
-          <>
-            <div className="row justify-between">
-              <h1>
-                {cls[1]} · {cls[0]}
-              </h1>
-              <select
-                className="w-36"
-                aria-label="Đổi lớp"
-                value={cls[0]}
-                onChange={(e) => update({ class: e.target.selectedIndex })}
-              >
-                {classes.map((c) => (
-                  <option key={c[0]}>{c[0]}</option>
-                ))}
-              </select>
-            </div>
-            <div className="row justify-between">
-              <p>{role ? account.name : instructor} · Học kỳ hè 2026</p>
-              {manage("Tạo lớp học")}
-              {!role && (
-                <form className="row" onSubmit={(e) => {
-                  e.preventDefault();
-                  const code = String(new FormData(e.currentTarget).get("code")).trim().toUpperCase();
-                  const hit = props.all.find(([c]) => code === String(d.classMeta?.[c]?.enrollCode || c + "-JOIN").toUpperCase());
-                  if (!hit) return notify("Mã ghi danh không đúng");
-                  if (classes.some((c) => c[0] === hit[0])) return notify("Bạn đã ở trong lớp này");
-                  update({ joinedCodes: [...(d.joinedCodes || []), hit[0]], class: classes.length, enrollments: [...roster({ ...d, members: [demos[0].name] }, props.all), { id: "E-" + account.id + hit[0], name: account.name, sid: account.studentId || "", email: account.email, code: hit[0], date: new Date().toISOString().slice(0, 10), status: "Đang học", note: "" }] });
-                  notify("Đã tham gia " + hit[0]);
-                }}>
-                  <input name="code" required aria-label="Mã ghi danh" placeholder="Mã ghi danh" />
-                  <button>Tham gia lớp</button>
-                </form>
-              )}
-            </div>
-            <Tabs items={["Tổng quan", "Thành viên", "Nhóm", "Bài tập", "Lời mời", "Xếp hạng"]}>
-              <>
-                <Announcements data={d} update={update} code={cls[0]} />
-                <h2>Thiết kế và đánh giá hệ thống</h2>
-                <p>
-                  Thực hành mô hình hóa kiến trúc, phân tích tải và đánh giá các phương án triển
-                  khai theo nhóm.
-                </p>
-                {tasks}
-              </>
-              {members}
-              {groups}
-              {tasks}
-              <>
-                <Table
-                  heads="Người nhận|Trạng thái"
-                  rows={d.invites
-                    .filter((m) => role === 1 || m === account.email)
-                    .map((m) => [m, "Đang chờ"])}
+        if (!openedClass) {
+          const allRoster = roster({ ...d, members: [demos[0].name] }, props.all);
+          const submitJoin = (e) => {
+            e.preventDefault();
+            const code = joinCode.trim().toUpperCase();
+            if (!code) return;
+            const hit = props.all.find(([c]) => code === String(d.classMeta?.[c]?.enrollCode || c + "-JOIN").toUpperCase());
+            if (!hit) return notify("Mã mời không đúng");
+            const cm = d.classMeta?.[hit[0]] || {};
+            if (cm.enrollExpires && new Date(cm.enrollExpires + "T23:59:59") < new Date()) return notify("Mã mời đã hết hạn");
+            if (cm.enrollMax && (cm.enrollUsed || 0) >= cm.enrollMax) return notify("Mã mời đã hết lượt sử dụng");
+            if (classes.some((c) => c[0] === hit[0])) return notify("Bạn đã ở trong lớp này");
+            update({
+              joinedCodes: [...(d.joinedCodes || []), hit[0]],
+              class: classes.length,
+              classMeta: { ...d.classMeta, [hit[0]]: { ...cm, enrollUsed: (cm.enrollUsed || 0) + 1 } },
+              enrollments: [...allRoster, { id: "E-" + account.id + hit[0], name: account.name, sid: account.studentId || "", email: account.email, code: hit[0], date: new Date().toISOString().slice(0, 10), status: "Đang học", note: "" }],
+            });
+            setJoinCode("");
+            notify("Đã tham gia " + hit[0]);
+          };
+          return (
+            <>
+              <div>
+                <h1>Lớp & nhóm</h1>
+                <p>Vào lớp bằng mã mời hoặc quét mã QR của giảng viên.</p>
+              </div>
+              <form className="classJoinBar" onSubmit={submitJoin}>
+                <LogIn size={20} />
+                <input
+                  aria-label="Mã mời vào lớp"
+                  placeholder="VÍ DỤ: SWD-7KQ2"
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value)}
                 />
-                {manage("Gửi lời mời")}
-              </>
-              {rank}
-            </Tabs>
-          </>
-        );
-      case "group":
+                <button className="classJoinBtn" disabled={!joinCode.trim()}>Vào lớp</button>
+              </form>
+              <div className="classCardGrid">
+                {classes.map((c, i) => {
+                  const meta = d.classMeta?.[c[0]];
+                  const term = meta?.semester ? `${meta.semester} ${meta.year || "2026"}` : "Hè 2026";
+                  const studentCount = allRoster.filter((e) => e.code === c[0] && e.status === "Đang học").length;
+                  const groupCount = d.groups.filter((id) => (d.groupMeta?.[id]?.classCode || "SE1845") === c[0] && ({ ...groupSeed[id], ...d.groupMeta?.[id] }).status !== GONE).length;
+                  return (
+                    <article className="classCard" key={c[0]}>
+                      <Badge tone="brand">{c[0]}</Badge>
+                      <h2>{c[1]}</h2>
+                      <span className="classCardMeta">{term}</span>
+                      <span className="classCardStats">
+                        <Users size={15} />
+                        {studentCount} sinh viên · {groupCount} nhóm
+                      </span>
+                      <hr />
+                      <button
+                        className="classCardOpen"
+                        onClick={() => {
+                          update({ class: i });
+                          setOpenedClass?.(c[0]);
+                        }}
+                      >
+                        Mở lớp
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          );
+        }
+        {
+          const meta = d.classMeta?.[cls[0]];
+          const term = meta?.semester ? `${meta.semester} ${meta.year || "2026"}` : "Học kỳ hè 2026";
+          return (
+            <>
+              <div className="row flex-wrap">
+                <button onClick={() => setOpenedClass?.("")}><ArrowLeft size={15} />Quay lại danh sách lớp</button>
+              </div>
+              <div>
+                <h1>
+                  {cls[1]} · {cls[0]}
+                </h1>
+                <p>{instructor} · {term}</p>
+              </div>
+              <Tabs items={["Tổng quan", "Thành viên", "Nhóm", "Bài tập"]}>
+                <>
+                  <Announcements data={d} update={update} code={cls[0]} />
+                  <h2>Thiết kế và đánh giá hệ thống</h2>
+                  <p>
+                    Thực hành mô hình hóa kiến trúc, phân tích tải và đánh giá các phương án triển
+                    khai theo nhóm.
+                  </p>
+                  {tasks}
+                </>
+                {members}
+                {groups}
+                {tasks}
+              </Tabs>
+            </>
+          );
+        }
+      case "group": {
+        const myGroupObj = role === 0 && d.myGroup
+          ? { id: d.myGroup, name: d.myGroup, members: [], leader: "", max: 5, status: "Đang mở", ...groupSeed[d.myGroup], ...d.groupMeta?.[d.myGroup] }
+          : null;
         return (
           <>
             <div className="row justify-between">
               <h1>Nhóm của tôi · {cls[0]}</h1>
-              {button(role ? "Xem bài nộp" : d.snapshots.length ? "Đã nộp" : "Nộp bài", "submit")}
+              {role === 1 && button("Xem bài nộp", "submit")}
             </div>
             <Tabs items={["Nhóm", "Thiết kế", "Lịch sử phiên bản", "Mô phỏng"]}>
-              {groups}
+              <div className="stack">
+                <Groups d={d} role={role} update={update} notify={notify} can={props.can} code={cls[0]} onlyMine={role === 0} hideRequests={role === 0} go={go} />
+                {role === 0 && myGroupObj && (
+                  <PeerReview
+                    group={myGroupObj}
+                    me={d.members[0]}
+                    savedReviews={myGroupObj.peerReviews || {}}
+                    notify={notify}
+                    onSave={(targetKey, review) => {
+                      update({
+                        groupMeta: {
+                          ...d.groupMeta,
+                          [myGroupObj.id]: {
+                            ...d.groupMeta?.[myGroupObj.id],
+                            peerReviews: {
+                              ...(d.groupMeta?.[myGroupObj.id]?.peerReviews || {}),
+                              [targetKey]: review,
+                            },
+                          },
+                        },
+                      });
+                    }}
+                  />
+                )}
+              </div>
               <div className="box">
                 <h2>{d.versions.at(-1)}</h2>
                 <p>{d.task}</p>
@@ -235,46 +371,12 @@ export default function Pages(props) {
             </Tabs>
           </>
         );
+      }
       case "task":
         return (
           <>
-            <h1>{role ? "Quản lý bài tập" : "Bài tập của tôi"}</h1>
+            {!taskDetail && <h1>{role ? "Quản lý bài tập" : "Bài tập của tôi"}</h1>}
             {tasks}
-            <div className="row flex-wrap">
-              <Badge tone="brand">{d.snapshots.length ? "Đã nộp" : "Đang mở"}</Badge>
-              <div className="grow" />
-              {!role && button("Mở trình thiết kế", "editor")}
-              {button(role ? "Xem bài nộp" : "Nộp bài", "submit")}
-            </div>
-            <h1>{d.task}</h1>
-            <p>
-              {cls[0]} · {instructor} · Hạn nộp {d.meta?.[d.task]?.due ? new Date(d.meta[d.task].due).toLocaleString("vi-VN") : due}
-            </p>
-            <Tabs items={["Thông tin", "Yêu cầu kiến trúc", "Kịch bản mô phỏng", "Đánh giá"]}>
-              <div className="box">
-                <h2>Mô tả</h2>
-                <p>{d.meta?.[d.task]?.desc || "Xây dựng kiến trúc cho hệ thống bán hàng trực tuyến, mô phỏng lưu lượng cao điểm, so sánh hai phiên bản và giải thích kết quả."}</p>
-                <h3>Mục tiêu học tập</h3>
-                <p>{d.meta?.[d.task]?.objectives || "Phân tách trách nhiệm giữa các tầng, phát hiện nút thắt và tối ưu độ trễ."}</p>
-              </div>
-              <div className="box">
-                {[["allowed", "Kiến trúc cho phép", "Monolithic · Three-Tier · Simple Microservices"], ["required", "Thành phần bắt buộc"], ["restricted", "Thành phần bị cấm"], ["links", "Kết nối bắt buộc"], ["minimum", "Yêu cầu tối thiểu"], ["resources", "Giới hạn tài nguyên", "Tối đa 24 vCPU"]].map(([k, t, f]) => (
-                  <p key={k}><strong>{t}:</strong> {d.meta?.[d.task]?.[k] || f || "Không yêu cầu"}</p>
-                ))}
-              </div>
-              <div className="box">
-                {[["distribution", "Phân phối đến", "Poisson"], ["rate", "Lưu lượng (yêu cầu/s)", props.rate], ["duration", "Thời lượng (giây)", 600], ["warmup", "Khởi động (giây)", 30], ["service", "Thời gian phục vụ (ms)", 20], ["queue", "Tham số hàng đợi", "Mặc định"], ["targets", "Mục tiêu hiệu năng", "P95 ≤ 300 ms, hoàn tất ≥ 95%"]].map(([k, t, f]) => (
-                  <p key={k}><strong>{t}:</strong> {d.meta?.[d.task]?.[k] ?? f}</p>
-                ))}
-              </div>
-              <>
-                <Table
-                  heads="Tiêu chí|Mô tả|Trọng số"
-                  rows={rubricFor(d, d.task).items.map((c) => [c.name, c.desc, c.weight + "%"])}
-                />
-                <p>Chỉ xếp hạng bản nộp đúng hạn, cùng kịch bản và đạt cả hai mục tiêu hiệu suất.</p>
-              </>
-            </Tabs>
           </>
         );
     }
@@ -282,6 +384,30 @@ export default function Pages(props) {
   return (
     <div className="page">
       {content()}
+      {pendingTask && (
+        <Modal title="Tạo dự án" close={() => setPendingTask(null)}>
+          <form className="stack" onSubmit={confirmStartTask}>
+            <Field
+              label="Tên dự án *"
+              autoFocus
+              required
+              placeholder="Nhập tên dự án…"
+              value={projectName}
+              onChange={(e) => {
+                setProjectName(e.target.value);
+                setProjectErr("");
+              }}
+            />
+            <Field label="Lớp" value={pendingTask.code} readOnly disabled />
+            <Field label="Bài tập" value={pendingTask.title} readOnly disabled />
+            {projectErr && <p className="red" role="alert">{projectErr}</p>}
+            <div className="row justify-end">
+              <button type="button" onClick={() => setPendingTask(null)}>Hủy</button>
+              <button className="primary">Tạo dự án</button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {dialog && (
         <Modal title={dialog} close={() => M("")}>
           <form
@@ -295,8 +421,22 @@ export default function Pages(props) {
                 "Gửi lời mời": "invites",
               }[dialog];
               if (dialog === "Tạo lớp học") {
-                setClasses([...classes, ["SE" + (1845 + classes.length), text.trim()]]);
-                update({ class: classes.length });
+                const used = new Set((props.all || classes).map((c) => c[0]));
+                let code = "SE" + (1845 + (props.all || classes).length);
+                for (let n = 1; used.has(code); n++) code = "SE" + (1845 + (props.all || classes).length + n);
+                setClasses([...classes, [code, text.trim()]]);
+                update({
+                  class: classes.length,
+                  classMeta: {
+                    ...d.classMeta,
+                    [code]: {
+                      ...(d.classMeta?.[code] || {}),
+                      ownerId: account.id,
+                      ownerName: account.name,
+                      created: new Date().toISOString().slice(0, 10),
+                    },
+                  },
+                });
                 go("class");
               } else if (key)
                 update({

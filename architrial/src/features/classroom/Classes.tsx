@@ -7,10 +7,10 @@ import { taskView } from "./records";
 import { statusOf } from "./SubmissionFlow";
 
 const ARCHIVED = "Lưu trữ", STATUS = ["Đang mở", "Nháp", "Đã kết thúc", ARCHIVED], TERMS = ["Spring", "Summer", "Fall"];
-const base = { desc: "", semester: "Summer", year: "2026", department: "Software Engineering", max: 30, start: "2026-05-11", end: "2026-08-30", status: "Đang mở", created: "" };
-const schema = [["name", "Tên lớp"], ["code", "Mã lớp"], ["desc", "Mô tả", "area", 0, 0, true], ["semester", "Học kỳ", TERMS], ["year", "Năm học"], ["department", "Khoa"], ["max", "Sĩ số tối đa", "number", 1, 500], ["enrollCode", "Mã ghi danh"], ["status", "Trạng thái", STATUS]];
+const base = { desc: "", semester: "Summer", year: "2026", department: "Software Engineering", max: 30, start: "2026-05-11", end: "2026-08-30", status: "Đang mở", created: "", enrollExpires: "", enrollMax: 50, enrollUsed: 0 };
+const schema = [["name", "Tên lớp"], ["code", "Mã lớp"], ["desc", "Mô tả", "area", 0, 0, true], ["semester", "Học kỳ", TERMS], ["year", "Năm học"], ["department", "Khoa"], ["max", "Sĩ số tối đa", "number", 1, 500], ["enrollCode", "Mã ghi danh"], ["enrollExpires", "Hạn mã ghi danh", "date", 0, 0, true], ["enrollMax", "Số lượt dùng mã tối đa", "number", 1, 500], ["status", "Trạng thái", STATUS]];
 
-export default function Classes({ data, update, classes, setClasses, notify, can, account }) {
+export default function Classes({ data, update, classes, all, setClasses, notify, can, account }) {
   const [sel, setSel] = useState(""), [tab, setTab] = useState(0), [form, setForm] = useState<any>(null), [ask, setAsk] = useState("");
   const meta = data.classMeta || {};
   const groupsOf = (code) => data.groups.filter((id) => (data.groupMeta?.[id]?.classCode || "SE1845") === code);
@@ -20,8 +20,16 @@ export default function Classes({ data, update, classes, setClasses, notify, can
 
   function save({ i, students, groups, tasks, code, name, ...rest }) {
     const c = code.trim().toUpperCase(), next = { ...meta };
-    if (i !== undefined) delete next[classes[i][0]];
-    next[c] = { ...rest, enrollCode: rest.enrollCode.trim(), created: rest.created || new Date().toISOString().slice(0, 10) };
+    const oldCode = i !== undefined ? classes[i]?.[0] : undefined;
+    const prevMeta = oldCode ? meta[oldCode] : undefined;
+    if (oldCode) delete next[oldCode];
+    next[c] = {
+      ...rest,
+      ownerId: prevMeta?.ownerId || account.id,
+      ownerName: prevMeta?.ownerName || account.name,
+      enrollCode: rest.enrollCode.trim(),
+      created: rest.created || new Date().toISOString().slice(0, 10),
+    };
     const row = [c, name.trim()];
     setClasses(i === undefined ? [...classes, row] : classes.map((x, j) => (j === i ? row : x)));
     update({ notices: data.notices?.map((n) => (n.code === classes[i]?.[0] ? { ...n, code: c } : n)), classMeta: next, enrollments: i === undefined ? data.enrollments : roster(data, classes).map((e) => (e.code === classes[i][0] ? { ...e, code: c } : e)) });
@@ -30,9 +38,10 @@ export default function Classes({ data, update, classes, setClasses, notify, can
     notify("Đã lưu lớp học");
   }
   function validate(v) {
-    const others = rows.filter((r) => r.i !== v.i);
-    if (others.some((r) => r.code.toUpperCase() === v.code.trim().toUpperCase())) return "Mã lớp đã tồn tại.";
-    if (others.some((r) => r.enrollCode === v.enrollCode.trim())) return "Mã ghi danh đã được dùng.";
+    const oldCode = v.i !== undefined ? classes[v.i]?.[0] : undefined;
+    const allRows = (all || classes).map(([code]) => ({ code, enrollCode: meta[code]?.enrollCode || code + "-JOIN" }));
+    if (allRows.some((r) => r.code !== oldCode && r.code.toUpperCase() === v.code.trim().toUpperCase())) return "Mã lớp đã tồn tại.";
+    if (allRows.some((r) => r.code !== oldCode && r.enrollCode === v.enrollCode.trim())) return "Mã ghi danh đã được dùng.";
     if (!v.start || !v.end || v.end <= v.start) return "Ngày kết thúc phải sau ngày bắt đầu.";
     if (!Number.isInteger(+v.max) || +v.max < Math.max(1, v.students || 0)) return "Sĩ số tối đa phải là số nguyên, không nhỏ hơn số sinh viên hiện có.";
     return "";
@@ -53,12 +62,21 @@ export default function Classes({ data, update, classes, setClasses, notify, can
   }
   const lines = (list) => (list.length ? <div className="box">{list.map((x) => <p key={x}>{x}</p>)}</div> : <p>Lớp này chưa có dữ liệu.</p>);
   const content = () => {
-    if (tab === 0) return <Detail rows={[["Mô tả", item.desc], ["Giảng viên", account.name], ["Học kỳ", item.semester + " " + item.year], ["Khoa", item.department], ["Sĩ số", item.students + "/" + item.max], ["Thời gian", item.start + " đến " + item.end], ["Mã ghi danh", item.enrollCode], ["Ngày tạo", item.created]]} />;
+    if (tab === 0) return <Detail rows={[["Mô tả", item.desc], ["Giảng viên", item.ownerName || account.name], ["Học kỳ", item.semester + " " + item.year], ["Khoa", item.department], ["Sĩ số", item.students + "/" + item.max], ["Thời gian", item.start + " đến " + item.end], ["Mã ghi danh", item.enrollCode], ["Hạn mã ghi danh", item.enrollExpires || "Không giới hạn"], ["Lượt dùng mã", `${item.enrollUsed || 0}/${item.enrollMax || 50}`], ["Ngày tạo", item.created]]} />;
     if (tab === 5) return <Announcements data={data} update={update} code={item.code} canEdit={can("class", 1)} groups={groupsOf(item.code)} />;
     if (tab === 1) return lines(roster(data, classes).filter((e) => e.code === item.code).map((e) => e.name + ": " + e.status));
     if (tab === 2) return lines(groupsOf(item.code).map((id) => data.groupMeta?.[id]?.name || id));
     if (tab === 3) return lines(tasksOf(item.code));
-    return lines(data.units.filter((u) => groupsOf(item.code).includes(u.gid) && u.record.snapshots?.length).map((u) => u.gid + ": " + statusOf(taskView(u.record, u.record.snapshots.at(-1).task))));
+    const classTasks = tasksOf(item.code);
+    return lines(
+      data.units
+        .filter((u) => groupsOf(item.code).includes(u.gid))
+        .flatMap((u) =>
+          (u.record.snapshots || [])
+            .filter((s) => classTasks.includes(s.task))
+            .map((s) => `${u.gid} · ${s.task}: ${statusOf(taskView(u.record, s.task))}`),
+        ),
+    );
   };
 
   return (

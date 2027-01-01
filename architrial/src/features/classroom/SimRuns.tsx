@@ -33,13 +33,26 @@ export default function SimRuns({ list = [], compare, save }: any) {
   const pick = (value, set, label) => (
     <label>{label}<select value={value} onChange={(e) => set(e.target.value)}>{done.map((r) => <option key={r.id} value={r.id}>{r.id} · {r.design}</option>)}</select></label>
   );
+  const diffConditions =
+    compare && A && B
+      ? [
+          A.rate !== B.rate && `lưu lượng (${A.rate} vs ${B.rate} req/s)`,
+          (A.duration || 600) !== (B.duration || 600) && `thời lượng (${A.duration || 600}s vs ${B.duration || 600}s)`,
+          (A.warmup || 30) !== (B.warmup || 30) && `khởi động (${A.warmup || 30}s vs ${B.warmup || 30}s)`,
+          (A.modelVersion || "des-web-1.0") !== (B.modelVersion || "des-web-1.0") && `phiên bản mô hình (${A.modelVersion || "des-web-1.0"} vs ${B.modelVersion || "des-web-1.0"})`,
+        ].filter(Boolean)
+      : [];
   return (
     <div className="ad ad-grid">
       <p>Kết quả được ước tính từ thiết kế bằng mô hình hàng đợi đơn giản của bản demo.</p>
       {compare && done.length > 1 ? (
         <>
           <div className="row flex-wrap">{pick(A.id, setA, "Lượt A")}{pick(B.id, setB, "Lượt B")}</div>
-          {A.rate !== B.rate && <p className="amber">Hai lượt dùng lưu lượng khác nhau nên so sánh không tương đương.</p>}
+          {diffConditions.length > 0 && (
+            <div className="notice amber" role="status">
+              Không so sánh trực tiếp: khác {diffConditions.join(", ")}. Hãy chọn hai lượt chạy cùng điều kiện mô phỏng.
+            </div>
+          )}
           <Table heads="Chỉ số|A|B|Thay đổi" rows={M.map(([k, t]) => [t, A[k], B[k], A[k] ? (((B[k] - A[k]) / A[k]) * 100).toFixed(1) + "%" : "—"])} />
           {M.map(([k, t]) => (
             <figure key={k}>

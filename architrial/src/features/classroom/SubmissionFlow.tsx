@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Badge, Modal } from "@/components/ui";
+import { Modal } from "@/components/ui";
+import { Flag } from "@/features/admin/shared";
 
 const REVISE = "Cần chỉnh sửa", WAIT = "Đang chờ";
 
@@ -30,18 +31,35 @@ export function statusOf(d) {
   return d.snapshots.length > 1 ? "Đã nộp lại" : d.snapshots.length ? "Đã nộp" : "Chưa nộp";
 }
 
-export default function SubmissionFlow({ data, role, update, notify }) {
+export default function SubmissionFlow({ data, role, update, notify, account }: any) {
   const [mode, setMode] = useState(""),
     [text, setText] = useState("");
   const status = statusOf(data);
+  const actor = account?.name || (role === 1 ? "Giảng viên" : "Sinh viên");
+  const stamp = () => new Date().toLocaleString("vi-VN");
   const open = (next) => { setText(""); setMode(next); };
-  const history = (action) => [...data.history, [data.history.length + 1, action, "—"]];
+  const logRow = (action, scoreText = "—") => [
+    ...data.history,
+    [data.history.length + 1, action, scoreText, actor, stamp(), "—"],
+  ];
+  const revokeVersions = (reason) =>
+    (data.gradeVersions || []).map((gv) =>
+      gv.status === "PUBLISHED" ? { ...gv, status: "REVOKED", revokedAt: new Date().toISOString(), revokedBy: actor, revokeReason: reason } : gv,
+    );
 
   function confirm() {
     const note = text.trim();
-    if (mode === "revise") update({ review: { status: REVISE, note }, published: null, history: history("Yêu cầu chỉnh sửa: " + note) });
+    const prevTotal = data.published ? data.published.scores.reduce((a, b) => a + b, 0) : null;
+    if (mode === "revise") {
+      update({
+        review: { status: REVISE, note },
+        published: null,
+        ...(prevTotal !== null ? { gradeVersions: revokeVersions("Yêu cầu chỉnh sửa: " + note) } : {}),
+        history: logRow("Yêu cầu chỉnh sửa: " + note, prevTotal !== null ? `${prevTotal}/100 (thu hồi)` : "—"),
+      });
+    }
     if (mode === "appeal") update({ appeal: { reason: note, status: WAIT } });
-    if (mode === "reply") update({ appeal: { ...data.appeal, reply: note, status: "Đã trả lời" }, history: history("Trả lời phúc khảo") });
+    if (mode === "reply") update({ appeal: { ...data.appeal, reply: note, status: "Đã trả lời" }, history: logRow("Trả lời phúc khảo: " + note) });
     setMode("");
     notify("Đã gửi");
   }
@@ -49,13 +67,35 @@ export default function SubmissionFlow({ data, role, update, notify }) {
   return (
     <div className="stack">
       <div className="row flex-wrap">
-        <Badge tone={status === REVISE ? "amber" : "brand"}>{status}</Badge>
+        <Flag value={status} />
         {role === 1 && data.snapshots.length > 0 && (
           <>
-            {["Đã nộp", "Đã nộp lại"].includes(status) && <button onClick={() => update({ review: { status: "Đang chấm" } })}>Bắt đầu chấm</button>}
+            {["Đã nộp", "Đã nộp lại"].includes(status) && (
+              <button
+                onClick={() =>
+                  update({
+                    review: { status: "Đang chấm" },
+                    history: logRow("Bắt đầu chấm"),
+                  })
+                }
+              >
+                Bắt đầu chấm
+              </button>
+            )}
             {status !== REVISE && <button onClick={() => open("revise")}>Yêu cầu chỉnh sửa</button>}
             {data.published && (
-              <button onClick={() => { update({ published: null, review: { status: "Đã chấm" }, history: history("Thu hồi điểm") }); notify("Đã thu hồi điểm"); }}>
+              <button
+                onClick={() => {
+                  const prevTotal = data.published.scores.reduce((a, b) => a + b, 0);
+                  update({
+                    published: null,
+                    review: { status: "Đã chấm" },
+                    gradeVersions: revokeVersions("Thu hồi điểm"),
+                    history: logRow("Thu hồi điểm", `${prevTotal}/100 (đã lưu lịch sử)`),
+                  });
+                  notify("Đã thu hồi điểm");
+                }}
+              >
                 Thu hồi điểm
               </button>
             )}

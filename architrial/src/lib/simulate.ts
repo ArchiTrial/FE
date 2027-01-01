@@ -7,7 +7,7 @@ export function simulate(graph: any, rate: number) {
       const inbound = edges.filter((e) => e.b === n.id);
       if (inbound.length) flow.set(n.id, Math.min(1, inbound.reduce((s, e) => s + (flow.get(e.a) || 0) * (e.w ?? 100) / 100, 0)));
     }
-  const load = nodes.map((n) => ({ n, f: flow.get(n.id)!, u: (rate * flow.get(n.id)!) / Math.max(1, n.cap * (n.replicas || n.count || 1)) }));
+  const load = nodes.map((n) => ({ n, f: flow.get(n.id)!, u: (rate * flow.get(n.id)!) / Math.max(1, n.cap * (n.rep || n.replicas || n.count || 1)) }));
   const worst = load.reduce((a, b) => (b.u > a.u ? b : a), load[0]);
   const avg = Math.round(load.reduce((s, x) => s + (x.f * (x.n.time || 2)) / (1 - Math.min(x.u, 0.95)), 0));
   const completion = +(Math.min(1, 1 / Math.max(worst?.u || 0, 1e-6)) * 100).toFixed(1);
