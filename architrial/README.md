@@ -24,7 +24,7 @@ npm run preview    # hoặc: pnpm preview
 npm run format     # hoặc: pnpm format
 ```
 
-## Tài khoản demo (trang `#/login`)
+## Tài khoản demo (trang `/login`)
 
 | Vai trò | Email | Mật khẩu |
 |---|---|---|
@@ -32,24 +32,24 @@ npm run format     # hoặc: pnpm format
 | Giảng viên | `instructor@architrial.com` | `Instructor@123` |
 | Quản trị viên | `admin@architrial.com` | `Admin@123` |
 
-> Sinh viên có thể tự đăng ký tài khoản mới ở `#/register` (mặc định chưa vào lớp nào — dùng mã mời ví dụ `SE1845-JOIN` để tham gia lớp).
+> Sinh viên có thể tự đăng ký tài khoản mới ở `/register` (mặc định chưa vào lớp nào — dùng mã OTP 6 số, quét mã QR từ giảng viên hoặc mã cố định ví dụ `SE1845-JOIN` để tham gia lớp).
 
 ## Tính năng chính theo vai trò
 
-- **Sinh viên (`#/student/*`)**
-  - Tham gia lớp bằng mã mời (kiểm tra hạn & lượt dùng), xem thông báo & bài tập theo đúng lớp tham gia.
+- **Sinh viên (`/student/*`)**
+  - Tham gia lớp bằng **mã OTP 6 số**, **quét mã QR** (camera, tải ảnh, dán link) hoặc mã mời cố định; mở trực tiếp `/student/class/<MÃ_LỚP>` (không dùng `#/`); xem thông báo & bài tập theo đúng lớp tham gia.
   - Quản lý nhóm của tôi (tạo nhóm, chuyển trưởng nhóm, mời bạn chưa có nhóm, duyệt yêu cầu xin vào nhóm, đánh giá thành viên **PeerReview** + biểu đồ radar).
   - Xem chi tiết bài tập 4 tab và bấm **Làm bài** để tạo dự án tự động gắn lớp & bài tập.
-  - **Trình thiết kế kiến trúc (`#/student/editor`)**: nhiều sheet, thư mục dự án đóng/mở, dock thành phần nổi, mini-toolbar trên từng node (replica, nối, nhân bản, xóa), chuột phải thêm thành phần/tự sắp xếp, focus mode, kiểm tra ràng buộc bài tập, **Bác sĩ kiến trúc**, chạy mô phỏng, báo sự cố (`INC-xxx`), popup **So sánh** và **Nộp bài** (batch 3 bước) ngay trong Editor.
+  - **Trình thiết kế kiến trúc (`/student/editor`)**: nhiều sheet, thư mục dự án đóng/mở, dock thành phần nổi, mini-toolbar trên từng node (replica, nối, nhân bản, xóa), chuột phải thêm thành phần/tự sắp xếp, focus mode, kiểm tra ràng buộc bài tập, **Bác sĩ kiến trúc**, chạy mô phỏng, báo sự cố (`INC-xxx`), popup **So sánh** và **Nộp bài** (batch 3 bước) ngay trong Editor.
   - Xem điểm/phản hồi, gửi yêu cầu phúc khảo, xem bảng xếp hạng đã công bố (chỉ hiện `Hạng | Nhóm` để bảo vệ quyền riêng tư).
-- **Giảng viên (`#/instructor/*`)**
+- **Giảng viên (`/instructor/*`)**
   - Cô lập hoàn toàn lớp, nhóm, bài tập, bài nộp, thông báo và bảng xếp hạng theo từng giảng viên (`ownerId`).
-  - Quản lý lớp học (đổi mã lớp tự động đồng bộ nhóm/bài tập/ranking/SV), quản lý thành viên (CSV, chuyển nhóm), quản lý nhóm.
+  - Quản lý lớp học (`/instructor/class/<MÃ_LỚP>`, nút **Tạo mã** sinh **QR Code + OTP 6 số** có thời hạn/lượt dùng/tải PNG/thu hồi; đổi mã lớp tự động đồng bộ nhóm/bài tập/ranking/SV), quản lý thành viên (CSV, chuyển nhóm), quản lý nhóm.
   - Quản lý bài tập (`Nháp → Chờ duyệt → Đã công bố → Đã đóng / Lưu trữ`), chế độ thời hạn theo **số ngày** (có nút **Bắt đầu**) hoặc tự chọn ngày, sao chép sang lớp khác, kịch bản mẫu từ Admin.
   - **Quản lý Rubric** tách riêng, đồng bộ với bài tập & form chấm điểm.
   - Xét duyệt bài nộp & chấm điểm (lưới thẻ → form chấm cố định), lưu nháp, phản hồi riêng, công bố/điều chỉnh/thu hồi điểm (`gradeVersions`), xác minh bài thi, chia sẻ thiết kế (yêu cầu nhóm đồng ý), **Trợ lý phản hồi AI** (bản nháp duyệt tay).
   - Quản lý bảng xếp hạng tách theo `(lớp | bài tập | loại)` (preview → công bố bất biến, hỗ trợ đồng hạng `TIE`) & báo cáo CSV.
-- **Quản trị viên (`#/admin/*`)**
+- **Quản trị viên (`/admin/*`)**
   - Tổng quan KPI, biểu đồ 7 ngày, trạng thái dịch vụ & điều hướng kèm bộ lọc.
   - Quản lý người dùng đầy đủ (CRUD, tạo mật khẩu ngẫu nhiên, bulk action, chọn tất cả giữ tick khi mở menu `...`, bàn giao lớp khi khóa/xóa GV, xóa mềm & khôi phục, chặn tự xóa hoặc xóa Admin cuối cùng).
   - Quản lý **Ma trận vai trò & quyền** (3 vai trò cố định: Sinh viên, Giảng viên, Quản trị viên).
@@ -126,6 +126,7 @@ architrial/
 
 ## Lưu trữ & Chuẩn bị nối Backend
 
+- **Toàn bộ định tuyến dùng History API sạch** (`/student/class`, `/student/class/SE1845`, `/instructor/class`, `/admin/users`… — tự chuyển đổi link cũ dạng `#/...`). Khi triển khai production (Nginx/Vercel/Spring Boot), cần cấu hình SPA fallback rewrite về `/index.html`.
 - Toàn bộ dữ liệu hiện tại được lưu ở trình duyệt dưới khóa `architrial.platform.v1` (`localStorage`). Muốn đặt lại dữ liệu mẫu, xóa khóa này trong DevTools → Application → Local Storage rồi tải lại trang.
 - Điểm gắn API tập trung nằm tại [src/lib/api.ts](src/lib/api.ts).
 - Các phần **mock chỉ dùng cho bản demo** (dữ liệu seed, mảng legacy `members`, tham chiếu chỉ số `n.k`, bộ mô phỏng xấp xỉ và giới hạn `120s`) đều đã được đánh dấu bằng comment `// TODO(BE): ...` trong `src/` để dễ thay thế khi tích hợp **Spring Boot + FastAPI/SimPy + PostgreSQL**.

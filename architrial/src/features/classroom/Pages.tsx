@@ -10,8 +10,14 @@ import { demos } from "@/lib/access";
 import Classes from "@/features/instructor/Classes";
 import TeacherHome from "@/features/instructor/TeacherHome";
 import { useState } from "react";
-import { LogIn, Users, ArrowLeft } from "lucide-react";
+import { LogIn, Users, ArrowLeft, QrCode, X } from "lucide-react";
 import { Badge, Field, Metrics, Modal, Table, Tabs } from "@/components/ui";
+import {
+  ScanJoinQrModal,
+  formatOtp,
+  normalizeOtp,
+  parseJoinPayload,
+} from "./ClassJoinModal";
 
 import Assignments from "./Assignments";
 import Groups, { GONE, seed as groupSeed } from "./Groups";
@@ -41,12 +47,15 @@ export default function Pages(props) {
     account,
     openedClass = "",
     setOpenedClass,
+    pendingJoin = null,
+    clearPendingJoin,
     taskDetail = "",
     setTaskDetail,
   } = props;
   const [dialog, M] = useState(""),
     [text, T] = useState(""),
     [joinCode, setJoinCode] = useState(""),
+    [scanOpen, setScanOpen] = useState(false),
     [pendingTask, setPendingTask] = useState<{ title: string; code: string } | null>(null),
     [projectName, setProjectName] = useState(""),
     [projectErr, setProjectErr] = useState("");
@@ -407,7 +416,6 @@ export default function Pages(props) {
                 rows={classes.map((c) => [...c, instructorOf(c[0])])}
                 open={(i) => {
                   update({ class: i });
-                  go("class");
                   setOpenedClass?.(classes[i][0]);
                 }}
               />
@@ -435,26 +443,77 @@ export default function Pages(props) {
         if (!openedClass || !cls[0] || !classes.some((c) => c[0] === openedClass)) {
           // TODO(BE): Replace demo student roster seed with backend class enrollment API.
           const allRoster = roster({ ...d, members: [demos[0].name] }, props.all);
-          const submitJoin = (e) => {
-            e.preventDefault();
-            const code = joinCode.trim().toUpperCase();
-            if (!code) return;
-            const hit = props.all.find(
-              ([c]) => code === String(d.classMeta?.[c]?.enrollCode || c + "-JOIN").toUpperCase(),
-            );
-            if (!hit) return notify("Mã mời không đúng");
+          const attemptJoin = (rawInput: string) => {
+            const parsed = parseJoinPayload(rawInput);
+            const normOtp = parsed.otp ? normalizeOtp(parsed.otp) : "";
+            const normLegacy = parsed.legacy
+              ? String(parsed.legacy).trim().toUpperCase()
+              : rawInput.trim().toUpperCase();
+            if (!normOtp && !normLegacy) return false;
+
+            let hit: any = null;
+            let matchedByOtp = false;
+            if (normOtp) {
+              hit = props.all.find(([c]) => {
+                if (parsed.code && c.toUpperCase() !== parsed.code.toUpperCase()) return false;
+                const savedOtp = normalizeOtp(d.classMeta?.[c]?.enrollOtp);
+                return !!savedOtp && savedOtp === normOtp;
+              });
+              if (hit) matchedByOtp = true;
+            }
+            if (!hit) {
+              hit = props.all.find(
+                ([c]) =>
+                  normLegacy === String(d.classMeta?.[c]?.enrollCode || c + "-JOIN").toUpperCase(),
+              );
+            }
+            if (!hit) {
+              notify(
+                normOtp
+                  ? "Mã OTP không đúng hoặc đã bị thu hồi"
+                  : "Mã mời / OTP không đúng",
+              );
+              return false;
+            }
             const cm = d.classMeta?.[hit[0]] || {};
-            if (cm.enrollExpires && new Date(cm.enrollExpires + "T23:59:59") < new Date())
-              return notify("Mã mời đã hết hạn");
-            if (cm.enrollMax && (cm.enrollUsed || 0) >= cm.enrollMax)
-              return notify("Mã mời đã hết lượt sử dụng");
-            if (classes.some((c) => c[0] === hit[0])) return notify("Bạn đã ở trong lớp này");
+            if (matchedByOtp) {
+              if (
+                cm.enrollOtpExpiresAt &&
+                new Date(cm.enrollOtpExpiresAt).getTime() <= Date.now()
+              ) {
+                notify("Mã OTP đã hết hạn. Vui lòng xin giảng viên tạo mã mới.");
+                return false;
+              }
+              if (cm.enrollOtpMax && (cm.enrollOtpUsed || 0) >= cm.enrollOtpMax) {
+                notify("Mã OTP đã hết lượt sử dụng.");
+                return false;
+              }
+            } else {
+              if (cm.enrollExpires && new Date(cm.enrollExpires + "T23:59:59") < new Date()) {
+                notify("Mã mời đã hết hạn");
+                return false;
+              }
+              if (cm.enrollMax && (cm.enrollUsed || 0) >= cm.enrollMax) {
+                notify("Mã mời đã hết lượt sử dụng");
+                return false;
+              }
+            }
+            if (classes.some((c) => c[0] === hit[0])) {
+              clearPendingJoin?.();
+              notify("Bạn đã ở trong lớp " + hit[0]);
+              return false;
+            }
             update({
               joinedCodes: [...(d.joinedCodes || []), hit[0]],
               class: classes.length,
               classMeta: {
                 ...d.classMeta,
-                [hit[0]]: { ...cm, enrollUsed: (cm.enrollUsed || 0) + 1 },
+                [hit[0]]: {
+                  ...cm,
+                  ...(matchedByOtp
+                    ? { enrollOtpUsed: (cm.enrollOtpUsed || 0) + 1 }
+                    : { enrollUsed: (cm.enrollUsed || 0) + 1 }),
+                },
               },
               enrollments: [
                 ...allRoster,
@@ -471,26 +530,82 @@ export default function Pages(props) {
               ],
             });
             setJoinCode("");
-            notify("Đã tham gia " + hit[0]);
+            setScanOpen(false);
+            clearPendingJoin?.();
+            notify("Đã tham gia lớp " + hit[0]);
+            return true;
+          };
+          const submitJoin = (e) => {
+            e.preventDefault();
+            attemptJoin(joinCode);
           };
           return (
             <>
               <div>
                 <h1>Lớp & nhóm</h1>
-                <p>Vào lớp bằng mã mời hoặc quét mã QR của giảng viên.</p>
+                <p>Vào lớp bằng mã OTP 6 số, mã mời hoặc quét mã QR của giảng viên.</p>
               </div>
+              {(pendingJoin?.otp || pendingJoin?.code) && (
+                <div className="classJoinBanner row justify-between flex-wrap" role="status">
+                  <span>
+                    Đã nhận thông tin từ mã QR / liên kết:{" "}
+                    <strong>
+                      {pendingJoin.code ? `${pendingJoin.code} · ` : ""}
+                      {pendingJoin.otp ? `OTP ${formatOtp(pendingJoin.otp)}` : ""}
+                    </strong>
+                  </span>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() =>
+                        attemptJoin(
+                          pendingJoin.otp
+                            ? `${pendingJoin.code ? `ARCHITRIAL|${pendingJoin.code}|` : ""}${pendingJoin.otp}`
+                            : pendingJoin.code,
+                        )
+                      }
+                    >
+                      Tham gia ngay
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Đóng thông báo mã mời"
+                      onClick={() => clearPendingJoin?.()}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                </div>
+              )}
               <form className="classJoinBar" onSubmit={submitJoin}>
                 <LogIn size={20} />
                 <input
-                  aria-label="Mã mời vào lớp"
-                  placeholder="VÍ DỤ: SWD-7KQ2"
+                  aria-label="Mã OTP hoặc mã mời vào lớp"
+                  placeholder="NHẬP OTP 6 SỐ HOẶC SE1845-JOIN"
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value)}
                 />
+                <button
+                  type="button"
+                  className="classJoinQrBtn"
+                  onClick={() => setScanOpen(true)}
+                >
+                  <QrCode size={16} />
+                  Quét QR
+                </button>
                 <button className="classJoinBtn" disabled={!joinCode.trim()}>
                   Vào lớp
                 </button>
               </form>
+              {scanOpen && (
+                <ScanJoinQrModal
+                  close={() => setScanOpen(false)}
+                  onResult={(raw) => {
+                    attemptJoin(raw);
+                  }}
+                />
+              )}
               <div className="classCardGrid">
                 {!classes.length && (
                   <div className="box stack" style={{ gridColumn: "1 / -1" }}>

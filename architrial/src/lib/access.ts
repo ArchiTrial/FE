@@ -123,12 +123,22 @@ export const demos: Account[] = scopes.map((scope, role) => ({
   active: true,
 }));
 export const publicPages = ["landing", "login", "register", "reset"];
+export function parseRoute(route: string) {
+  const [scope = "", page = "", param = "", ...extra] = route.split("/");
+  return { scope, page, param, extra };
+}
 export function resolvePage(route: string, role: number) {
   if (publicPages.includes(route)) return route;
-  const [scope, page, ...extra] = route.split("/");
+  const { scope, page, param, extra } = parseRoute(route);
+  const validClassParam =
+    page === "class" &&
+    (role === 0 || role === 1) &&
+    !!param &&
+    !extra.length &&
+    /^[A-Za-z0-9_-]{2,20}$/.test(param);
   return role >= 0 &&
     scope === scopes[role] &&
-    !extra.length &&
+    ((!param && !extra.length) || validClassParam) &&
     menus[role] &&
     (Object.hasOwn(accountPages, page) || menus[role].some(([id]) => id === page))
     ? page

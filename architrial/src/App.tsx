@@ -33,11 +33,41 @@ import {
   demos,
   scopes,
   publicPages,
+  parseRoute,
   resolvePage,
   type Account,
 } from "@/lib/access";
-const readRoute = () =>
-  window.location.hash.replace(/^#\/?/, "") || location.pathname.replace(/^\//, "") || "landing";
+import { parseJoinPayload } from "./features/classroom/ClassJoinModal";
+const PENDING_JOIN_KEY = "architrial.pendingJoin";
+const normalizePath = (raw: string) =>
+  raw.replace(/^#?\/+/, "").replace(/\/+$/, "").replace(/\/{2,}/g, "/");
+const readPendingJoin = () => {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const otp = params.get("otp") || params.get("token") || "";
+    const code = params.get("code") || "";
+    if (otp || code) {
+      const payload = parseJoinPayload(window.location.href);
+      sessionStorage.setItem(PENDING_JOIN_KEY, JSON.stringify(payload));
+      return payload;
+    }
+    const raw = sessionStorage.getItem(PENDING_JOIN_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+const readRoute = () => {
+  if (window.location.hash.startsWith("#/")) {
+    const legacy = normalizePath(window.location.hash);
+    const clean = "/" + (legacy === "landing" ? "" : legacy) + window.location.search;
+    window.history.replaceState(null, "", clean || "/");
+  }
+  const clean = normalizePath(window.location.pathname);
+  if (!clean || clean === "landing") return "landing";
+  if (scopes.includes(clean)) return clean + "/home";
+  return clean;
+};
 import { gradingOf, taskView, writeTask, recordOf, unitsOf } from "./features/classroom/records";
 const SHARED = [
   "assignments",
@@ -114,10 +144,15 @@ const designOf = (r: any) =>
 export default function App({ initial }: any) {
   const [stored] = useState<any>(() => initial),
     [filter, setFilter] = useState({}),
-    [openedClass, setOpenedClass] = useState(""),
+    [initialRoute] = useState(readRoute),
+    [route, setRoute] = useState(initialRoute),
+    [pendingJoin, setPendingJoin] = useState<any>(() => readPendingJoin()),
+    [openedClass, setOpenedClassState] = useState(() => {
+      const parsed = parseRoute(initialRoute);
+      return parsed.page === "class" && parsed.param ? parsed.param.toUpperCase() : "";
+    }),
     [gradeOpened, setGradeOpened] = useState(false),
     [taskDetail, setTaskDetail] = useState(""),
-    [route, setRoute] = useState(readRoute),
     [accounts, setAccounts] = useState<Account[]>(() => stored?.accounts || initialUsers()),
     [activeId, setActiveId] = useState<string | null>(() =>
       sessionStorage.getItem("architrial.user"),
@@ -598,16 +633,32 @@ export default function App({ initial }: any) {
       clearTimeout(timer.current);
       timer.current = setTimeout(() => N(""), 3000);
     },
-    navigate = (next: string) => {
+    clearPendingJoin = () => {
+      sessionStorage.removeItem(PENDING_JOIN_KEY);
+      setPendingJoin(null);
+    },
+    navigate = (next: string, replace = false) => {
       M("");
       Q("");
       setRoute(next);
-      window.location.hash = "/" + next;
+      const urlPath = !next || next === "landing" ? "/" : "/" + normalizePath(next);
+      if (replace) window.history.replaceState(null, "", urlPath);
+      else if (window.location.pathname + window.location.search !== urlPath) {
+        window.history.pushState(null, "", urlPath);
+      }
+      window.dispatchEvent(new Event("routechange"));
       window.scrollTo(0, 0);
+    },
+    setOpenedClass = (code: string) => {
+      const clean = code ? code.trim().toUpperCase() : "";
+      setOpenedClassState(clean);
+      if (role === 0 || role === 1) {
+        navigate(clean ? `${scopes[role]}/class/${encodeURIComponent(clean)}` : `${scopes[role]}/class`);
+      }
     },
     go = (id, run = 0) => {
       setFilter({});
-      if (id === "class") setOpenedClass("");
+      if (id === "class") setOpenedClassState("");
       if (id === "grade" && page === "assistant") setGradeOpened(true);
       if (id === "run" || id === "compare") update({ run });
       if (page === "editor" && id === "run" && can("run")) {
@@ -660,7 +711,9 @@ export default function App({ initial }: any) {
         ),
       );
       setActiveId(user.id);
-      navigate(scopes[user.role] + "/home");
+      const hasPendingJoin =
+        user.role === 0 && (pendingJoin?.otp || pendingJoin?.code || sessionStorage.getItem(PENDING_JOIN_KEY));
+      navigate(hasPendingJoin ? "student/class" : scopes[user.role] + "/home", true);
     },
     register = (fields) => {
       const user = {
@@ -683,7 +736,7 @@ export default function App({ initial }: any) {
       }
       sessionStorage.removeItem("architrial.user");
       sessionStorage.removeItem("architrial.session");
-      setOpenedClass("");
+      setOpenedClassState("");
       setGradeOpened(false);
       setTaskDetail("");
       setActiveId(null);
@@ -772,14 +825,29 @@ export default function App({ initial }: any) {
     return () => media.removeEventListener("change", sync);
   }, [activeId, prefs.theme]);
   useEffect(() => {
+    if (window.location.search && (pendingJoin?.otp || pendingJoin?.code)) {
+      window.history.replaceState(null, "", window.location.pathname || "/");
+    }
+    if (!account && (pendingJoin?.otp || pendingJoin?.code) && route.startsWith("student/class")) {
+      navigate("login", true);
+    }
+  }, [account, pendingJoin, route]);
+  useEffect(() => {
     const sync = () => {
-      setRoute(readRoute());
+      const next = readRoute();
+      const parsed = parseRoute(next);
+      setRoute(next);
+      if (parsed.page === "class") {
+        setOpenedClassState(parsed.param ? parsed.param.toUpperCase() : "");
+      } else {
+        setOpenedClassState("");
+      }
       M("");
       Q("");
       window.scrollTo(0, 0);
     };
-    window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
   }, []);
   const notifications = (
     role === 2
@@ -848,6 +916,8 @@ export default function App({ initial }: any) {
       classes,
       openedClass,
       setOpenedClass,
+      pendingJoin,
+      clearPendingJoin,
       gradeOpened,
       setGradeOpened,
       taskDetail,

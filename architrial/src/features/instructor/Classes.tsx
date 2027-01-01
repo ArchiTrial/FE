@@ -1,10 +1,12 @@
 import { Announcements } from "@/features/classroom/Extras";
 import { roster } from "./Students";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { QrCode } from "lucide-react";
 import { Grid, EditorForm, Confirm, Detail, Flag, Choices } from "@/components/DataGrid";
 import "@/features/admin/admin.css";
 import { taskView } from "@/features/classroom/records";
 import { statusOf } from "@/features/classroom/SubmissionFlow";
+import { GenerateJoinCodeModal, formatOtp } from "@/features/classroom/ClassJoinModal";
 
 const ARCHIVED = "Lưu trữ",
   STATUS = ["Đang mở", "Nháp", "Đã kết thúc", ARCHIVED],
@@ -47,11 +49,21 @@ export default function Classes({
   can,
   account,
   onRenameClassCode,
+  openedClass = "",
+  setOpenedClass,
 }) {
-  const [sel, setSel] = useState(""),
+  const [sel, setSelState] = useState(openedClass),
     [tab, setTab] = useState(0),
     [form, setForm] = useState<any>(null),
-    [ask, setAsk] = useState("");
+    [ask, setAsk] = useState(""),
+    [qrOpen, setQrOpen] = useState(false);
+  useEffect(() => {
+    setSelState(openedClass || "");
+  }, [openedClass]);
+  const setSel = (code: string) => {
+    setSelState(code);
+    setOpenedClass?.(code);
+  };
   const meta = data.classMeta || {};
   const groupsOf = (code) =>
     data.groups.filter((id) => (data.groupMeta?.[id]?.classCode || "SE1845") === code);
@@ -189,23 +201,44 @@ export default function Classes({
       <p>Lớp này chưa có dữ liệu.</p>
     );
   const content = () => {
-    if (tab === 0)
+    if (tab === 0) {
+      const otpActive =
+        !!item.enrollOtp &&
+        (!item.enrollOtpExpiresAt || new Date(item.enrollOtpExpiresAt).getTime() > Date.now()) &&
+        (!item.enrollOtpMax || (item.enrollOtpUsed || 0) < item.enrollOtpMax);
       return (
-        <Detail
-          rows={[
-            ["Mô tả", item.desc],
-            ["Giảng viên", item.ownerName || account.name],
-            ["Học kỳ", item.semester + " " + item.year],
-            ["Khoa", item.department],
-            ["Sĩ số", item.students + "/" + item.max],
-            ["Thời gian", item.start + " đến " + item.end],
-            ["Mã ghi danh", item.enrollCode],
-            ["Hạn mã ghi danh", item.enrollExpires || "Không giới hạn"],
-            ["Lượt dùng mã", `${item.enrollUsed || 0}/${item.enrollMax || 50}`],
-            ["Ngày tạo", item.created],
-          ]}
-        />
+        <div className="stack">
+          <Detail
+            rows={[
+              ["Mô tả", item.desc],
+              ["Giảng viên", item.ownerName || account.name],
+              ["Học kỳ", item.semester + " " + item.year],
+              ["Khoa", item.department],
+              ["Sĩ số", item.students + "/" + item.max],
+              ["Thời gian", item.start + " đến " + item.end],
+              ["Mã ghi danh cố định", item.enrollCode],
+              ["Hạn mã cố định", item.enrollExpires || "Không giới hạn"],
+              ["Lượt dùng mã cố định", `${item.enrollUsed || 0}/${item.enrollMax || 50}`],
+              [
+                "Mã OTP / QR hiện tại",
+                item.enrollOtp
+                  ? `${formatOtp(item.enrollOtp)} · ${otpActive ? "Đang hoạt động" : "Hết hạn/hết lượt"} (${item.enrollOtpUsed || 0}/${item.enrollOtpMax || 50})`
+                  : "Chưa tạo",
+              ],
+              ["Ngày tạo", item.created],
+            ]}
+          />
+          {can("class", 3) && (
+            <div className="row flex-wrap">
+              <button onClick={() => setQrOpen(true)}>
+                <QrCode size={15} />
+                {item.enrollOtp ? "Xem / tạo lại mã QR & OTP" : "Tạo mã QR & OTP"}
+              </button>
+            </div>
+          )}
+        </div>
       );
+    }
     if (tab === 5)
       return (
         <Announcements
@@ -244,7 +277,11 @@ export default function Classes({
             <button onClick={() => setSel("")}>Quay lại danh sách</button>
             {can("class", 3) && (
               <>
-                <button className="primary" onClick={() => setForm(item)}>
+                <button className="primary" onClick={() => setQrOpen(true)}>
+                  <QrCode size={15} />
+                  Tạo mã
+                </button>
+                <button onClick={() => setForm(item)}>
                   Chỉnh sửa
                 </button>
                 {item.status === ARCHIVED ? (
@@ -341,6 +378,28 @@ export default function Classes({
             </div>
           )}
         </EditorForm>
+      )}
+      {qrOpen && item && (
+        <GenerateJoinCodeModal
+          classItem={{ code: item.code, name: item.name, enrollCode: item.enrollCode }}
+          meta={meta[item.code] || {}}
+          notify={notify}
+          close={() => setQrOpen(false)}
+          onSave={(patch) => {
+            update({
+              classMeta: {
+                ...meta,
+                [item.code]: {
+                  enrollCode: item.enrollCode,
+                  ownerId: item.ownerId || account.id,
+                  ownerName: item.ownerName || account.name,
+                  ...meta[item.code],
+                  ...patch,
+                },
+              },
+            });
+          }}
+        />
       )}
       {ask && (
         <Confirm

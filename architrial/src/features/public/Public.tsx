@@ -73,7 +73,7 @@ const components = [
   ["Cache", Zap, "#db8808"],
   ["Mobile Client", Smartphone, "#2876de"],
 ] as const;
-function Preview() {
+function Preview({ go }: { go: (page: string) => void }) {
   const [selected, S] = useState(2);
   const tile = (k: number) => {
     const [, I, c] = components[k];
@@ -102,7 +102,14 @@ function Preview() {
             <CheckCircle2 />
             Kiểm tra
           </span>
-          <a className="primary row" href="#/login">
+          <a
+            className="primary row"
+            href="/login"
+            onClick={(e) => {
+              e.preventDefault();
+              go("login");
+            }}
+          >
             <Play fill="currentColor" />
             Chạy mô phỏng
           </a>
@@ -321,7 +328,7 @@ export default function Public({ page, go, accounts, policy,failed, signIn, regi
                   </button>
                 </div>
               </div>
-              <Preview />
+              <Preview go={go} />
             </div>
           </div>
           <section className="bound marketing" id="features">

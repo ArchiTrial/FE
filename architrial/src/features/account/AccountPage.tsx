@@ -71,12 +71,14 @@ export function AccountMenu({ account, go, logout }) {
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
     document.addEventListener("keydown", key);
-    window.addEventListener("hashchange", outside);
+    window.addEventListener("popstate", outside);
+    window.addEventListener("routechange", outside);
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("focusin", outside);
       document.removeEventListener("keydown", key);
-      window.removeEventListener("hashchange", outside);
+      window.removeEventListener("popstate", outside);
+      window.removeEventListener("routechange", outside);
     };
   }, [open]);
   return (

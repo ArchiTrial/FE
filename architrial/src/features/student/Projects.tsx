@@ -20,18 +20,20 @@ export default function Projects({ data: d, update, go, notify, can, cls, classe
     [diagramIdx, setDiagramIdx] = useState(0),
     [form, setForm] = useState<any>(null),
     [del, setDel] = useState(false);
-  const projects = d.projects || [
-    {
-      id: "PRJ-1",
-      name: d.versions.at(-1).replace(/ v\d+$/, ""),
-      task: d.task,
-      classCode: cls[0],
-      status: LIVE,
-      created: d.versionMeta?.[0]?.at || "",
-      updated: "",
-    },
-  ];
-  const active = d.activeProject || projects[0].id;
+  const projects = d.projects || (d.versions?.length
+    ? [
+        {
+          id: "PRJ-1",
+          name: (d.versions.at(-1) || "Dự án").replace(/ v\d+$/, ""),
+          task: d.task,
+          classCode: cls[0],
+          status: LIVE,
+          created: d.versionMeta?.[0]?.at || "",
+          updated: "",
+        },
+      ]
+    : []);
+  const active = d.activeProject || projects[0]?.id || "";
   const designFor = (p) => (p.id === active ? designOf(d) : p.design);
   const diagramsOf = (p) => {
     const x = designFor(p);
