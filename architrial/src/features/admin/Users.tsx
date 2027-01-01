@@ -6,7 +6,6 @@ import { now, stateOf, status, uid } from "@/lib/model";
 import { Grid, Detail, Choices, Fields, Flag, date, Confirm, csv } from "@/components/DataGrid";
 import { ROLE_SCOPES as scopes, permissionList } from "./Roles";
 import { seed as groupSeed } from "@/features/classroom/Groups";
-import { classes as seedClasses } from "@/features/classroom/Pages";
 const edit = "Chỉnh sửa người dùng",
   create = "Tạo người dùng",
   change = "Đổi vai trò",
@@ -68,9 +67,12 @@ function UserDetail({ a, ctx, close, tab, open }) {
     a.role === 1
       ? ownedClassesOf(assignedClasses, records, a.id)
       : a.role === 0
-        ? [...new Set([...seedClasses.map((c) => c[0]), ...(record?.joinedCodes || [])])].filter(
-            (c) => assignedClasses.some((x) => x[0] === c),
-          )
+        ? [
+            ...new Set([
+              ...(a.id === demos[0].id ? ["SE1845"] : []),
+              ...(record?.joinedCodes || []),
+            ]),
+          ].filter((c) => assignedClasses.some((x) => x[0] === c))
         : [];
   const myGroups = (base.groups || []).filter((id) => {
     const g = groupMeta[id];

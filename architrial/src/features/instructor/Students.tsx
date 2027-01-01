@@ -9,6 +9,12 @@ const ON = "Đang học",
   LEFT = "Đã rời lớp",
   STATUS = [ON, "Đang mời", "Tạm dừng", LEFT],
   NONE = "Chưa có nhóm";
+const searchKey = (value: unknown) =>
+  String(value || "")
+    .toLocaleLowerCase()
+    .replace(/đ/g, "d")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 
 export const roster = (data, classes) =>
   data.enrollments ||
@@ -26,7 +32,10 @@ export const roster = (data, classes) =>
 export default function Students({ data, update, classes, notify, can, go }) {
   const [form, setForm] = useState<any>(null),
     [sel, setSel] = useState(""),
-    [ask, setAsk] = useState(false);
+    [ask, setAsk] = useState(false),
+    [studentPickerOpen, setStudentPickerOpen] = useState(false),
+    [studentQuery, setStudentQuery] = useState(""),
+    [targetClass, setTargetClass] = useState("");
   if (!classes.length) {
     return (
       <div className="stack">
@@ -48,6 +57,25 @@ export default function Students({ data, update, classes, notify, can, go }) {
   const info = (id) => ({ max: 5, members: [], leader: "", ...seed[id], ...data.groupMeta?.[id] });
   const groupIds = data.groups.filter((id) => info(id).status !== GONE);
   const list = roster(data, classes);
+  const studentDirectory = data.studentDirectory || [];
+  const normalizedQuery = searchKey(studentQuery.trim());
+  const searchResults = normalizedQuery
+    ? studentDirectory
+        .filter((student) =>
+          [student.studentId, student.email, student.name, student.id].some((value) =>
+            searchKey(value).includes(normalizedQuery),
+          ),
+        )
+        .slice(0, 12)
+    : [];
+  const alreadyInTargetClass = (student) =>
+    list.some(
+      (entry) =>
+        entry.code === (targetClass || main) &&
+        ((entry.accountId && entry.accountId === student.id) ||
+          (student.studentId && entry.sid?.toUpperCase() === student.studentId.toUpperCase()) ||
+          (student.email && entry.email?.toLowerCase() === student.email.toLowerCase())),
+    );
   const codeOf = (id) => info(id).classCode || "SE1845";
   const rows = list.map((e) => {
     const group =
@@ -121,6 +149,41 @@ export default function Students({ data, update, classes, notify, can, go }) {
     notify("Đã cập nhật sinh viên");
   }
   const store = (entry, target) => apply([entry], target);
+  const closeStudentPicker = () => {
+    setStudentPickerOpen(false);
+    setStudentQuery("");
+    setTargetClass("");
+  };
+  function addExistingStudent(student) {
+    const code = targetClass || main;
+    if (alreadyInTargetClass(student)) return;
+    const entry = {
+      id: "E" + Date.now(),
+      accountId: student.id,
+      sid: student.studentId || "",
+      name: student.name,
+      email: student.email || "",
+      code,
+      date: new Date().toISOString().slice(0, 10),
+      status: ON,
+      note: "",
+    };
+    const next = [...list, entry];
+    update({
+      enrollments: next,
+      ...(code === "SE1845"
+        ? {
+            members: [
+              me,
+              ...next
+                .filter((item) => item.code === code && item.status === ON && item.name !== me)
+                .map((item) => item.name),
+            ],
+          }
+        : {}),
+    });
+    notify(`Đã thêm ${student.name} vào lớp ${code}. Tài khoản đã có sẵn.`);
+  }
   const chosen = list.filter((e) => picked.includes(e.id) && e.name !== me);
   function moveGroup(target) {
     const movable = chosen.filter(
@@ -182,56 +245,6 @@ export default function Students({ data, update, classes, notify, can, go }) {
       return "Nhóm đã đủ thành viên.";
     return "";
   }
-  async function importCsv(file) {
-    if (!file) return;
-    const added: any[] = [];
-    (await file.text())
-      .replace(/^\ufeff/, "")
-      .split(/\r?\n/)
-      .forEach((line, i) => {
-        const [sid = "", name = "", email = "", cls = ""] = line
-          .split(",")
-          .map((x) => x.replaceAll('"', "").trim());
-        const code = classes.some((c) => c[0] === cls) ? cls : main;
-        if (
-          !sid ||
-          !name ||
-          !/^\S+@\S+\.\S+$/.test(email) ||
-          [...list, ...added].some(
-            (e) =>
-              e.code === code &&
-              (e.sid === sid.toUpperCase() || e.email === email.toLowerCase() || e.name === name),
-          )
-        )
-          return;
-        added.push({
-          id: "E" + Date.now() + i,
-          sid: sid.toUpperCase(),
-          name,
-          email: email.toLowerCase(),
-          code,
-          date: new Date().toISOString().slice(0, 10),
-          status: ON,
-          note: "",
-        });
-      });
-    const next = [...list, ...added];
-    // TODO(BE): Remove legacy `members` array sync once all views read class_enrollments directly.
-    update({
-      enrollments: next,
-      ...(main === "SE1845"
-        ? {
-            members: [
-              me,
-              ...next
-                .filter((e) => e.code === main && e.status === ON && e.name !== me)
-                .map((e) => e.name),
-            ],
-          }
-        : {}),
-    });
-    notify(`Đã nhập ${added.length} sinh viên, bỏ qua dòng trùng hoặc thiếu`);
-  }
   const schema = [
     ["name", "Họ tên"],
     ["sid", "Mã sinh viên"],
@@ -258,34 +271,13 @@ export default function Students({ data, update, classes, notify, can, go }) {
             Xuất CSV
           </button>
           {can("class", 1) && (
-            <label>
-              Nhập CSV (MSSV, Họ tên, Email, Lớp)
-              <input
-                type="file"
-                accept=".csv"
-                onChange={(e) => {
-                  importCsv(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-          )}
-          {can("class", 1) && (
             <button
               className="primary"
-              onClick={() =>
-                setForm({
-                  id: "",
-                  name: "",
-                  sid: "",
-                  email: "",
-                  code: main,
-                  group: NONE,
-                  status: ON,
-                  note: "",
-                  date: new Date().toISOString().slice(0, 10),
-                })
-              }
+              onClick={() => {
+                setTargetClass(main);
+                setStudentQuery("");
+                setStudentPickerOpen(true);
+              }}
             >
               Thêm sinh viên
             </button>
@@ -342,6 +334,65 @@ export default function Students({ data, update, classes, notify, can, go }) {
         >
           Xóa {chosen.length} sinh viên khỏi lớp? Bài nộp và điểm vẫn được giữ.
         </Confirm>
+      )}
+      {studentPickerOpen && (
+        <Modal title="Thêm sinh viên vào lớp" close={closeStudentPicker}>
+          <p>
+            Tìm tài khoản sinh viên đã có bằng MSSV, email, họ tên hoặc mã tài khoản. Thao tác chỉ
+            thêm ghi danh vào lớp, không tạo tài khoản mới.
+          </p>
+          <label>
+            Thêm vào lớp
+            <select
+              value={targetClass || main}
+              onChange={(e) => setTargetClass(e.target.value)}
+            >
+              {classes.map(([code, name]) => (
+                <option key={code} value={code}>
+                  {code} · {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Tìm sinh viên
+            <input
+              autoFocus
+              value={studentQuery}
+              placeholder="Nhập MSSV, email, họ tên hoặc mã tài khoản"
+              onChange={(e) => setStudentQuery(e.target.value)}
+            />
+          </label>
+          {!normalizedQuery ? (
+            <p className="muted">Nhập một thông tin để tìm sinh viên trong hệ thống.</p>
+          ) : searchResults.length ? (
+            <div className="student-directory-results">
+              {searchResults.map((student) => {
+                const enrolled = alreadyInTargetClass(student);
+                return (
+                  <div className="student-directory-result" key={student.id}>
+                    <div className="student-directory-copy">
+                      <strong>{student.name}</strong>
+                      <small>
+                        {student.studentId || "Chưa có MSSV"} · {student.email || "Chưa có email"}
+                        {` · ${student.status || "Hoạt động"}`}
+                      </small>
+                    </div>
+                    <button
+                      className={enrolled ? "" : "primary"}
+                      disabled={enrolled}
+                      onClick={() => addExistingStudent(student)}
+                    >
+                      {enrolled ? "Đã có trong lớp" : "Thêm vào lớp"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="muted">Không tìm thấy tài khoản sinh viên phù hợp.</p>
+          )}
+        </Modal>
       )}
       <Grid
         rows={rows}
@@ -417,7 +468,7 @@ export default function Students({ data, update, classes, notify, can, go }) {
       )}
       {form && (
         <EditorForm
-          title={form.id ? "Chỉnh sửa ghi danh" : "Thêm sinh viên"}
+          title={form.id ? "Chỉnh sửa ghi danh" : "Thêm sinh viên vào lớp"}
           initial={form}
           schema={schema}
           locked={form.id ? ["name", "sid", "email", "code"] : []}

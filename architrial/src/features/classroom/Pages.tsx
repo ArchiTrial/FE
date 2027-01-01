@@ -1,16 +1,17 @@
-import { total } from "./records";
+import { Diagram, total } from "./records";
 import Projects from "@/features/student/Projects";
 import { RunHistory } from "./Analytics";
 import SimRuns from "./SimRuns";
 import Versions from "./Versions";
-import { Announcements, Ranking } from "./Extras";
+import { Ranking } from "./Extras";
+import ClassOverview from "./ClassOverview";
 import Students, { roster } from "@/features/instructor/Students";
 import Reports from "@/features/instructor/Reports";
 import { demos } from "@/lib/access";
 import Classes from "@/features/instructor/Classes";
 import TeacherHome from "@/features/instructor/TeacherHome";
-import { useState } from "react";
-import { LogIn, Users, ArrowLeft, QrCode, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { LogIn, Users, ArrowLeft, QrCode, X, ExternalLink, BookOpen } from "lucide-react";
 import { Badge, Field, Metrics, Modal, Table, Tabs } from "@/components/ui";
 import {
   ScanJoinQrModal,
@@ -59,6 +60,11 @@ export default function Pages(props) {
     [pendingTask, setPendingTask] = useState<{ title: string; code: string } | null>(null),
     [projectName, setProjectName] = useState(""),
     [projectErr, setProjectErr] = useState("");
+  useEffect(() => {
+    if (role !== 0 || page !== "class" || !openedClass) return;
+    const index = classes.findIndex(([code]) => code === openedClass);
+    if (index >= 0 && index !== d.class) update({ class: index });
+  }, [page, role, openedClass, classes, d.class, update]);
   const open = (t) => {
       M(t);
       T("");
@@ -674,15 +680,25 @@ export default function Pages(props) {
                 </p>
               </div>
               <Tabs items={["Tổng quan", "Thành viên", "Nhóm", "Bài tập"]}>
-                <>
-                  <Announcements data={d} update={update} code={cls[0]} />
-                  <h2>Thiết kế và đánh giá hệ thống</h2>
-                  <p>
-                    Thực hành mô hình hóa kiến trúc, phân tích tải và đánh giá các phương án triển
-                    khai theo nhóm.
-                  </p>
-                  {tasks}
-                </>
+                <ClassOverview
+                  data={d}
+                  role={role}
+                  classItem={{
+                    ...d.classMeta?.[cls[0]],
+                    code: cls[0],
+                    name: cls[1],
+                    ownerName: instructorOf(cls[0]),
+                  }}
+                  classes={classes}
+                  update={update}
+                  go={go}
+                  can={props.can}
+                  onStartTask={startTask}
+                  quickActions={[
+                    { label: "Không gian nhóm", Icon: Users, onClick: () => go("group") },
+                    { label: "Danh sách bài tập", Icon: BookOpen, onClick: () => go("task") },
+                  ]}
+                />
                 {members}
                 {groups}
                 {tasks}
@@ -719,6 +735,81 @@ export default function Pages(props) {
                 ...d.groupMeta?.[d.myGroup],
               }
             : null;
+        const activeProjectId = d.activeProject || d.projects?.[0]?.id || "current-design";
+        const groupDesigns = (
+          d.projects?.length
+            ? d.projects
+            : d.versions?.length
+              ? [
+                  {
+                    id: "current-design",
+                    name: d.versions.at(-1).replace(/ v\d+$/, ""),
+                    classCode: cls[0],
+                    task: d.task,
+                  },
+                ]
+              : []
+        )
+          .filter((project) => !project.classCode || project.classCode === cls[0])
+          .map((project) => ({
+            ...project,
+            design:
+              project.id === activeProjectId
+                ? {
+                    versions: d.versions || [],
+                    versionMeta: d.versionMeta || {},
+                    ...Object.fromEntries(
+                      (d.versions || []).map((_, i) => ["v" + (i + 1), d["v" + (i + 1)]]),
+                    ),
+                  }
+                : project.design,
+          }));
+        const activateGroupDesign = (project) => {
+          if (project.id !== activeProjectId) {
+            const currentDesign = {
+              versions: d.versions || [],
+              versionMeta: d.versionMeta || {},
+              ...Object.fromEntries(
+                (d.versions || []).map((_, i) => ["v" + (i + 1), d["v" + (i + 1)]]),
+              ),
+            };
+            const sheet =
+              project.sheets?.find((item) => item.id === project.activeSheetId) ||
+              project.sheets?.[0];
+            const nextDesign = project.design?.versions?.length
+              ? project.design
+              : {
+                  versions: [project.name + " v1"],
+                  versionMeta: {},
+                  v1: sheet?.graph || defaultGraph,
+                };
+            const existingProjects = d.projects || [];
+            const change: any = {
+              task: project.task || d.task,
+              versions: nextDesign.versions,
+              versionMeta: nextDesign.versionMeta || {},
+              activeProject: project.id,
+              editorKey: Date.now(),
+              projects: existingProjects.map((item) =>
+                item.id === activeProjectId
+                  ? { ...item, design: currentDesign }
+                  : item.id === project.id
+                    ? { ...item, design: undefined }
+                    : item,
+              ),
+            };
+            for (let i = 1; i <= Math.max(d.versions?.length || 0, nextDesign.versions.length); i++)
+              change["v" + i] = nextDesign["v" + i];
+            update(change);
+          }
+        };
+        const openGroupDesign = (project) => {
+          activateGroupDesign(project);
+          go("editor");
+        };
+        const historyProjectId = groupDesigns.some((project) => project.id === activeProjectId)
+          ? activeProjectId
+          : "";
         return (
           <>
             <div className="row justify-between">
@@ -744,25 +835,33 @@ export default function Pages(props) {
                     me={d.members[0]}
                     reviewerKey={account?.id || d.members[0]}
                     savedReviews={myGroupObj.peerReviews || {}}
+                    focusTarget={props.peerFocus}
+                    onClearFocus={props.clearPeerFocus}
                     notify={notify}
                     onSave={(targetKey, review) => {
-                      const rKey = account?.id || d.members[0];
                       const prev = d.groupMeta?.[myGroupObj.id]?.peerReviews || {};
-                      const isNested = Object.values(prev).some(
+                      const looksNested = Object.values(prev).some(
                         (v: any) => v && typeof v === "object" && !v.scores,
                       );
-                      const nested = isNested ? prev : {};
+                      const cleanPrev: Record<string, any> = {};
+                      if (looksNested) {
+                        Object.values<any>(prev).forEach((bucket) => {
+                          if (!bucket || typeof bucket !== "object") return;
+                          Object.entries<any>(bucket).forEach(([k, v]) => {
+                            if (v && v.scores) cleanPrev[k] = v;
+                          });
+                        });
+                      } else {
+                        Object.assign(cleanPrev, prev);
+                      }
                       update({
                         groupMeta: {
                           ...d.groupMeta,
                           [myGroupObj.id]: {
                             ...d.groupMeta?.[myGroupObj.id],
                             peerReviews: {
-                              ...nested,
-                              [rKey]: {
-                                ...(nested[rKey] || {}),
-                                [targetKey]: review,
-                              },
+                              ...cleanPrev,
+                              [targetKey]: review,
                             },
                           },
                         },
@@ -771,12 +870,96 @@ export default function Pages(props) {
                   />
                 )}
               </div>
-              <div className="box">
-                <h2>{d.versions.at(-1)}</h2>
-                <p>{d.task}</p>
-                {!role && button("Mở trình thiết kế", "editor")}
+              <div className="stack">
+                {groupDesigns.length ? (
+                  groupDesigns.map((project) => {
+                    const design = project.design || {};
+                    const versions = design.versions || [];
+                    return (
+                      <section className="box stack" key={project.id}>
+                        <div className="row justify-between flex-wrap">
+                          <div>
+                            <h2 style={{ margin: 0 }}>{project.name}</h2>
+                            <p className="muted">
+                              {project.classCode || cls[0]} · {project.task || d.task}
+                            </p>
+                          </div>
+                          {!role && (
+                            <button className="primary" onClick={() => openGroupDesign(project)}>
+                              <ExternalLink size={16} /> Mở thiết kế
+                            </button>
+                          )}
+                        </div>
+                        {versions.length ? (
+                          <div className="stack">
+                            {versions.map((name, index) => {
+                              const meta = design.versionMeta?.[index] || {};
+                              const graph = design["v" + (index + 1)];
+                              return (
+                                <details key={`${project.id}-${name}`}>
+                                  <summary>
+                                    <strong>{meta.label || name}</strong>
+                                    {index === versions.length - 1 ? " · Mới nhất" : ""}
+                                  </summary>
+                                  {meta.note && <p className="muted">{meta.note}</p>}
+                                  {graph && <Diagram graph={graph} />}
+                                </details>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="muted">Dự án chưa có phiên bản thiết kế đã lưu.</p>
+                        )}
+                      </section>
+                    );
+                  })
+                ) : (
+                  <section className="box">
+                    <p className="muted">Nhóm chưa có thiết kế nào trong lớp này.</p>
+                  </section>
+                )}
               </div>
-              <Versions data={d} update={update} role={role} go={go} notify={notify} />
+              <div className="stack">
+                <p className="muted">
+                  Lịch sử được lưu riêng cho từng thiết kế. Chọn thiết kế để xem, so sánh hoặc khôi
+                  phục các phiên bản của thiết kế đó.
+                </p>
+                {role === 0 && groupDesigns.length > 0 && (
+                  <label>
+                    Thiết kế đang xem
+                    <select
+                      value={historyProjectId}
+                      onChange={(e) => {
+                        const project = groupDesigns.find((item) => item.id === e.target.value);
+                        if (project) activateGroupDesign(project);
+                      }}
+                    >
+                      {!historyProjectId && <option value="">Chọn thiết kế</option>}
+                      {groupDesigns.map((project) => (
+                        <option key={project.id} value={project.id}>
+                          {project.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {groupDesigns.length > 0 && (role !== 0 || historyProjectId) ? (
+                  <Versions
+                    key={role === 0 ? historyProjectId : activeProjectId}
+                    data={d}
+                    update={update}
+                    role={role}
+                    go={go}
+                    notify={notify}
+                  />
+                ) : (
+                  <p className="muted">
+                    {groupDesigns.length
+                      ? "Chọn một thiết kế để xem lịch sử phiên bản."
+                      : "Lớp này chưa có thiết kế để xem lịch sử phiên bản."}
+                  </p>
+                )}
+              </div>
               {history}
             </Tabs>
           </>

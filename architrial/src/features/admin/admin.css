@@ -45,6 +45,38 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.student-directory-results {
+  display: grid;
+  gap: 8px;
+  max-height: min(42vh, 360px);
+  overflow: auto;
+}
+.student-directory-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.student-directory-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.student-directory-copy > strong {
+  overflow-wrap: anywhere;
+}
+.student-directory-copy > small {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.student-directory-result > button {
+  flex: none;
+}
 .ad-grid {
   display: grid;
   gap: 13px;

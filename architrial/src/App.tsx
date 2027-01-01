@@ -153,6 +153,7 @@ export default function App({ initial }: any) {
     }),
     [gradeOpened, setGradeOpened] = useState(false),
     [taskDetail, setTaskDetail] = useState(""),
+    [peerFocus, setPeerFocus] = useState<{ groupId: string; target: string; nonce: number } | null>(null),
     [accounts, setAccounts] = useState<Account[]>(() => stored?.accounts || initialUsers()),
     [activeId, setActiveId] = useState<string | null>(() =>
       sessionStorage.getItem("architrial.user"),
@@ -206,14 +207,14 @@ export default function App({ initial }: any) {
       role === 1
         ? assignedClasses.filter(([c]) => ownerOfClass(c) === account!.id)
         : [
-            // TODO(BE): Replace demo auto-enrollment with real class_enrollments lookup from API.
-            ...(activeId === demos[0].id
-              ? assignedClasses.filter(([c]) => seedClasses.some((s) => s[0] === c))
-              : []),
-            ...(records[activeId!]?.joinedCodes || [])
-              .map((code) => assignedClasses.find(([c]) => c === code))
-              .filter(Boolean),
-          ],
+            ...new Set<string>([
+              // TODO(BE): Replace demo auto-enrollment with real class_enrollments lookup from API.
+              ...(activeId === demos[0].id ? ["SE1845"] : []),
+              ...(records[activeId!]?.joinedCodes || []),
+            ]),
+          ]
+            .map((code) => assignedClasses.find(([c]) => c === code))
+            .filter(Boolean),
     myGroup =
       role === 0
         ? Object.keys(groupsNow).find((id) => {
@@ -369,6 +370,24 @@ export default function App({ initial }: any) {
                   a.role === 0 && (a.status || (a.active ? "Hoạt động" : "Tạm khóa")) !== "Đã xóa",
               )
               .map((a) => a.name),
+            ...(role === 1
+              ? {
+                  studentDirectory: accounts
+                    .filter(
+                      (a) =>
+                        a.role === 0 &&
+                        (a.status || (a.active ? "Hoạt động" : "Tạm khóa")) !== "Đã xóa",
+                    )
+                    .map(({ id, name, email, studentId, active, status }) => ({
+                      id,
+                      name,
+                      email,
+                      studentId,
+                      active,
+                      status: status || (active ? "Hoạt động" : "Tạm khóa"),
+                    })),
+                }
+              : {}),
           }),
     update = (patch) => {
       if (role === 2) return;
@@ -727,6 +746,28 @@ export default function App({ initial }: any) {
       log(user, "Tạo tài khoản", "users", user.id);
       signIn(user);
     },
+    resetPassword = (mail: string, hashed: string) => {
+      const target = accounts.find((a) => a.email?.toLowerCase() === mail.toLowerCase());
+      if (!target) return;
+      const stamp = now();
+      setAccounts((prev) =>
+        prev.map((a) =>
+          a.id === target.id
+            ? {
+                ...a,
+                password: hashed,
+                passwordAt: stamp,
+                session: undefined,
+                events: [
+                  { label: "Đặt lại mật khẩu qua OTP", time: stamp, role: a.role },
+                  ...(a.events || []),
+                ].slice(0, 10),
+              }
+            : a,
+        ),
+      );
+      log(target, "Đặt lại mật khẩu", "users", target.id, "Xác thực OTP qua email (mô phỏng)");
+    },
     logout = () => {
       if (account) {
         log(account, "Đăng xuất", "users", account.id);
@@ -922,6 +963,8 @@ export default function App({ initial }: any) {
       setGradeOpened,
       taskDetail,
       setTaskDetail,
+      peerFocus,
+      clearPeerFocus: () => setPeerFocus(null),
       submitFilter: filter,
       setSubmitFilter: setFilter,
       onRenameClassCode: (oldCode: string, newCode: string) => {
@@ -1064,6 +1107,7 @@ export default function App({ initial }: any) {
               "Thất bại",
             ),
           register,
+          resetPassword,
           signIn,
           dark,
           theme,
@@ -1746,6 +1790,16 @@ export default function App({ initial }: any) {
                 items={inbox}
                 state={noteState}
                 go={go}
+                onFocusPeerReview={(meta) => {
+                  const targetClass =
+                    data.groupMeta?.[meta.groupId]?.classCode ||
+                    seed[meta.groupId]?.classCode ||
+                    "SE1845";
+                  const idx = classes.findIndex((c) => c[0] === targetClass);
+                  if (idx >= 0) update({ class: idx });
+                  setPeerFocus({ groupId: meta.groupId, target: meta.target, nonce: Date.now() });
+                  go("group");
+                }}
                 onAnswerInvite={
                   role === 0
                     ? (req, status) => {

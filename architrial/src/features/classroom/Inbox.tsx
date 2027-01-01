@@ -90,18 +90,89 @@ export function buildInbox(base, data, role, prefs, can, classes: any[] = []) {
       if (g.appeal?.reply)
         extra.push(["grades", "grade", "Trả lời phúc khảo: " + task, g.appeal.reply]);
     });
+    // Peer review notifications between group leader and members
+    (data.groups || []).forEach((gid) => {
+      const g = { ...seed[gid], ...data.groupMeta?.[gid] };
+      if (!g || g.status === "Đã giải thể" || !g.peerReviews) return;
+      const code = g.classCode || "SE1845";
+      if (!hasClasses || !classCodes.has(code)) return;
+      const gName = g.name || gid;
+      const isLeader = g.leader === "@me";
+      const reviews = g.peerReviews;
+      const isNested = Object.values(reviews).some(
+        (v: any) => v && typeof v === "object" && !v.scores,
+      );
+      const flat: Record<string, any> = {};
+      if (isNested) {
+        Object.values<any>(reviews).forEach((bucket) => {
+          if (!bucket || typeof bucket !== "object") return;
+          Object.entries<any>(bucket).forEach(([k, v]) => {
+            if (v && v.scores) flat[k] = v;
+          });
+        });
+      } else {
+        Object.assign(flat, reviews);
+      }
+      const myName = data.members?.[0] || "";
+      if (isLeader) {
+        Object.entries<any>(flat).forEach(([target, rev]) => {
+          if (!rev || target === "@me" || target === myName) return;
+          if (rev.status === "disputed") {
+            extra.push([
+              "system",
+              "group",
+              `${target} đã từ chối đánh giá (${gName}): ${rev.memberReason || "Xem lý do"}`,
+              "pr-disputed|" + gid + "|" + target + "|" + (rev.memberAt || ""),
+              undefined,
+              { groupId: gid, target },
+            ]);
+          } else if (rev.status === "accepted") {
+            extra.push([
+              "system",
+              "group",
+              `${target} đã chấp nhận đánh giá (${gName})`,
+              "pr-accepted|" + gid + "|" + target + "|" + (rev.memberAt || ""),
+              undefined,
+              { groupId: gid, target },
+            ]);
+          }
+        });
+      } else if (g.members?.includes("@me")) {
+        const myRev = flat[myName] || flat["@me"];
+        if (myRev?.status === "pending") {
+          extra.push([
+            "system",
+            "group",
+            `Trưởng nhóm đã gửi đánh giá cho bạn (${gName}) — hãy chấp nhận hoặc phản hồi`,
+            "pr-pending|" + gid + "|" + (myRev.at || ""),
+            undefined,
+            { groupId: gid, target: myName },
+          ]);
+        } else if (myRev?.status === "rejected_appeal") {
+          extra.push([
+            "system",
+            "group",
+            `Trưởng nhóm giữ nguyên đánh giá (${gName}): ${myRev.leaderReply || ""}`,
+            "pr-reply|" + gid + "|" + (myRev.leaderReplyAt || ""),
+            undefined,
+            { groupId: gid, target: myName },
+          ]);
+        }
+      }
+    });
   }
   const stamp = {
     submissions: (data.snapshots || []).length,
     grades: JSON.stringify(Object.values<any>(data.grading || {}).map((g) => g.published)),
   };
   return [...base, ...extra.filter(([k, dest]) => prefs.alerts?.[k] !== false && can(dest))].map(
-    ([kind, dest, label, mark, invite]) => ({
+    ([kind, dest, label, mark, invite, peerMeta]) => ({
       id: [kind, label, mark ?? stamp[kind] ?? ""].join("|"),
       kind,
       dest,
       label,
       invite,
+      peerMeta,
     }),
   );
 }
@@ -117,7 +188,7 @@ const tone = (label) => {
     : undefined;
 };
 
-export default function Inbox({ items, state, save, go, onAnswerInvite }: any) {
+export default function Inbox({ items, state, save, go, onAnswerInvite, onFocusPeerReview }: any) {
   const [kind, setKind] = useState("");
   const unread = items.filter((n) => !state.read.includes(n.id));
   const read = (ids) => save({ ...state, read: [...new Set([...state.read, ...ids])] });
@@ -147,7 +218,8 @@ export default function Inbox({ items, state, save, go, onAnswerInvite }: any) {
               style={tone(n.label)}
               onClick={() => {
                 read([n.id]);
-                go(n.dest);
+                if (n.peerMeta && onFocusPeerReview) onFocusPeerReview(n.peerMeta);
+                else go(n.dest);
               }}
             >
               {state.read.includes(n.id) ? n.label : <strong>{n.label} (mới)</strong>}

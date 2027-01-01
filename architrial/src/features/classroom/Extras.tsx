@@ -37,9 +37,9 @@ export function Announcements({ data, update, code, canEdit = false, groups = []
       {canEdit && (
         <button
           className="primary"
-          onClick={() => setForm({ title: "", body: "", target: ALL, status: "Nháp", at: now })}
+          onClick={() => setForm({ title: "", body: "", target: ALL, status: LIVE, at: now })}
         >
-          Tạo thông báo
+          Gửi thông báo
         </button>
       )}
       {!rows.length && <p>Chưa có thông báo.</p>}
@@ -54,6 +54,11 @@ export function Announcements({ data, update, code, canEdit = false, groups = []
           </small>
           {canEdit && (
             <div className="row">
+              {n.status !== LIVE && (
+                <button className="primary" onClick={() => save({ ...n, status: LIVE })}>
+                  Công bố
+                </button>
+              )}
               <button onClick={() => setForm(n)}>Sửa</button>
               <button className="danger" onClick={() => setDel(n)}>
                 Xóa

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { Modal } from "@/components/ui";
 import { Grid, EditorForm, Confirm, Detail, Flag } from "@/components/DataGrid";
 import "@/features/admin/admin.css";
@@ -11,6 +11,12 @@ const WAIT = "Đang chờ",
   YES = "Đã chấp nhận",
   NO = "Đã từ chối",
   CANCEL = "Đã hủy";
+const searchKey = (value: unknown) =>
+  String(value || "")
+    .toLocaleLowerCase()
+    .replace(/đ/g, "d")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 export const others = [
   "Phạm Tuấn Kiệt",
   "Lê Hà My",
@@ -39,7 +45,12 @@ export default function Groups({
 }: any) {
   const [mode, setMode] = useState(""),
     [item, setItem] = useState<any>(null),
-    [newLeader, setNewLeader] = useState("");
+    [newLeader, setNewLeader] = useState(""),
+    [memberQuery, setMemberQuery] = useState(""),
+    [memberSearchOpen, setMemberSearchOpen] = useState(false),
+    [showAllMembers, setShowAllMembers] = useState(false),
+    [leaderQuery, setLeaderQuery] = useState(""),
+    [leaderSearchOpen, setLeaderSearchOpen] = useState(false);
   const me = d.members[0];
   const label = (n) => (n === "@me" ? me : n);
   const raw = (n) => (n === me ? "@me" : n);
@@ -76,11 +87,23 @@ export default function Groups({
   const teacher = role === 1 && can("groups", 3);
   const leads = (g) => !!g && g.status !== GONE && (teacher || (role === 0 && g.leader === "@me"));
   const groupOf = (who) => groups.find((g) => g.status !== GONE && g.members.includes(who));
+  const availableMembers = pool.filter((name) => {
+    const group = groupOf(raw(name));
+    return !group || group.id === item?.id;
+  });
+  const matchingMembers = availableMembers.filter((name) =>
+    searchKey(name).includes(searchKey(memberQuery.trim())),
+  );
   const nameOf = (id) => groups.find((g) => g.id === id)?.name || id;
   const close = () => setMode("");
   const show = (next, row) => {
     setItem(row);
     setMode(next);
+    setMemberQuery("");
+    setMemberSearchOpen(false);
+    setShowAllMembers(false);
+    setLeaderQuery("");
+    setLeaderSearchOpen(false);
     if (next === "transfer")
       setNewLeader(row.members.map(label).find((n) => raw(n) !== row.leader) || "");
   };
@@ -408,11 +431,9 @@ export default function Groups({
             ["desc", "Mô tả", "area", 0, 0, true],
             ["max", "Số thành viên tối đa", "number", 1, 10],
             ["status", "Trạng thái", [OPEN, CLOSED]],
-            [
-              "leader",
-              "Trưởng nhóm",
-              role === 0 ? (item.id ? item.members.map(label) : [me]) : pool,
-            ],
+            ...(role === 1
+              ? []
+              : [["leader", "Trưởng nhóm", role === 0 && item.id ? item.members.map(label) : [me]]]),
           ]}
           locked={role === 0 && !item.id ? ["leader"] : []}
           validate={validate}
@@ -421,26 +442,151 @@ export default function Groups({
         >
           {(v, set) =>
             role === 1 ? (
-              <fieldset className="stack">
-                <legend>Thành viên</legend>
-                {pool.map((n) => (
-                  <label className="ad-toggle" key={n}>
-                    {n}
+              <div className="stack">
+                <fieldset className="stack">
+                  <legend className="row justify-between">
+                    Thành viên
+                    <button
+                      type="button"
+                      className="icon"
+                      aria-label={memberSearchOpen ? "Đóng tìm thành viên" : "Tìm thành viên"}
+                      aria-expanded={memberSearchOpen}
+                      title={memberSearchOpen ? "Đóng tìm kiếm" : "Tìm thành viên"}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setMemberSearchOpen((open) => !open);
+                        setMemberQuery("");
+                        setShowAllMembers(false);
+                      }}
+                    >
+                      <Search size={15} />
+                    </button>
+                  </legend>
+                  {memberSearchOpen && (
                     <input
-                      type="checkbox"
-                      checked={v.members.includes(raw(n))}
-                      onChange={(e) =>
-                        set({
-                          ...v,
-                          members: e.target.checked
-                            ? [...v.members, raw(n)]
-                            : v.members.filter((m) => m !== raw(n)),
-                        })
-                      }
+                      type="search"
+                      autoFocus
+                      aria-label="Tìm thành viên"
+                      placeholder="Nhập tên sinh viên để tìm…"
+                      value={memberQuery}
+                      onChange={(e) => {
+                        setMemberQuery(e.target.value);
+                        setShowAllMembers(false);
+                      }}
                     />
-                  </label>
-                ))}
-              </fieldset>
+                  )}
+                  {matchingMembers.length ? (
+                    matchingMembers
+                      .slice(0, showAllMembers ? matchingMembers.length : 4)
+                      .map((n) => {
+                        const member = raw(n);
+                        return (
+                          <label className="ad-toggle" key={n}>
+                            <span>{n}</span>
+                            <input
+                              type="checkbox"
+                              checked={v.members.includes(member)}
+                              onChange={(e) => {
+                                const members = e.target.checked
+                                  ? [...v.members, member]
+                                  : v.members.filter((m) => m !== member);
+                                const leader = members.includes(raw(v.leader))
+                                  ? v.leader
+                                  : label(members[0]) || "";
+                                set({ ...v, members, leader });
+                              }}
+                            />
+                          </label>
+                        );
+                      })
+                  ) : (
+                    <p className="muted">Không tìm thấy sinh viên phù hợp.</p>
+                  )}
+                  {matchingMembers.length > 4 && (
+                    <button
+                      type="button"
+                      className="flat"
+                      onClick={() => setShowAllMembers((showing) => !showing)}
+                    >
+                      {showAllMembers ? "Thu gọn danh sách" : `Hiện tất cả (${matchingMembers.length})`}
+                    </button>
+                  )}
+                </fieldset>
+                <label>
+                  Trưởng nhóm *
+                  <div className="row flex-wrap">
+                    {leaderSearchOpen ? (
+                      <input
+                        type="search"
+                        autoFocus
+                        aria-label="Tìm trưởng nhóm"
+                        placeholder="Nhập tên trưởng nhóm…"
+                        value={leaderQuery}
+                        onChange={(e) => setLeaderQuery(e.target.value)}
+                        style={{ flex: 1, minWidth: 180 }}
+                      />
+                    ) : (
+                      <select
+                        value={v.leader}
+                        onChange={(e) => set({ ...v, leader: e.target.value })}
+                        style={{ flex: 1, minWidth: 180 }}
+                      >
+                        <option value="">Chọn thành viên làm trưởng nhóm</option>
+                        {v.members.map((member) => {
+                          const name = label(member);
+                          return (
+                            <option key={member} value={name}>
+                              {name}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      className="icon"
+                      aria-label={leaderSearchOpen ? "Đóng tìm trưởng nhóm" : "Tìm trưởng nhóm"}
+                      aria-expanded={leaderSearchOpen}
+                      title={leaderSearchOpen ? "Đóng tìm kiếm" : "Tìm trưởng nhóm"}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setLeaderSearchOpen((open) => !open);
+                        setLeaderQuery("");
+                      }}
+                    >
+                      <Search size={15} />
+                    </button>
+                  </div>
+                  {leaderSearchOpen && (
+                    <div className="stack" style={{ marginTop: 6 }}>
+                      {!v.members.some((member) =>
+                        searchKey(label(member)).includes(searchKey(leaderQuery.trim())),
+                      ) && <p className="muted">Không tìm thấy thành viên phù hợp.</p>}
+                      {v.members
+                        .map(label)
+                        .filter((name) => searchKey(name).includes(searchKey(leaderQuery.trim())))
+                        .map((name) => (
+                          <button
+                            type="button"
+                            className="flat"
+                            key={name}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              set({ ...v, leader: name });
+                              setLeaderSearchOpen(false);
+                              setLeaderQuery("");
+                            }}
+                          >
+                            {name}
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </label>
+              </div>
             ) : !item.id ? (
               <p className="muted">
                 Bạn sẽ tự động là trưởng nhóm sau khi tạo. Sau đó bạn có thể mời các bạn chưa có

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Sparkles, LockKeyhole } from "lucide-react";
+import { Sparkles, LockKeyhole, ShieldCheck } from "lucide-react";
 import { Badge, Field, Modal, Table } from "@/components/ui";
 import { initial } from "@/features/editor/Editor";
 import { names } from "@/lib/model";
@@ -8,6 +8,7 @@ import { Flag } from "@/components/DataGrid";
 import { rubricFor, fitGrade, defaultItems } from "@/features/instructor/Rubrics";
 import { Diagram, total } from "./records";
 import { seed as groupSeed } from "./Groups";
+import { InstructorContributionPanel, computeContributionRows } from "./ContributionPanel";
 import { runs } from "./Analytics";
 export const criteria = ["Kiến trúc", "Hiệu suất", "Phân tích"],
   weights = [40, 35, 25],
@@ -80,6 +81,17 @@ export default function Review({
     !role && data.myGroup
       ? { members: [], leader: "", ...groupSeed[data.myGroup], ...data.groupMeta?.[data.myGroup] }
       : null;
+  const gradingGroupObj =
+    role === 1 && data.myGroup
+      ? {
+          id: data.myGroup,
+          members: [],
+          leader: "",
+          ...groupSeed[data.myGroup],
+          ...data.groupMeta?.[data.myGroup],
+        }
+      : null;
+  const demoRealName = data.members?.[0] || "Nguyễn Minh Anh";
   const isLeader = role !== 0 || !myGroupObj || myGroupObj.leader === "@me";
   const [step, S] = useState(data.snapshots.length ? 3 : 0),
     [form, F] = useState({
@@ -194,29 +206,58 @@ export default function Review({
   const last = data.snapshots.at(-1),
     score = (g) => g.scores.reduce((a, b) => a + b, 0),
     patch = (p) => G({ ...grade, ...p }),
-    summary = (g) => (
-      <div className="box">
-        <h2>Tổng điểm · {score(g)}/100</h2>
-        {(g.items || defaultItems()).map((c, i) => (
-          <p key={i}>
-            {c.name} · {g.scores[i]}/{c.weight} — {g.comments[i]}
-          </p>
-        ))}
-        {g.feedback}
-        {[
-          ["strengths", "Điểm mạnh"],
-          ["weaknesses", "Điểm yếu"],
-          ["suggestions", "Đề xuất"],
-        ].map(
-          ([k, t]) =>
-            g[k] && (
-              <p key={k}>
-                <strong>{t}:</strong> {g[k]}
-              </p>
-            ),
-        )}
-      </div>
-    );
+    summary = (g) => {
+      const grpTotal = score(g);
+      const mg = g.memberGrading;
+      const isInd = mg?.mode === "individual" && mg?.scores;
+      const myPersonal =
+        !role && isInd && account?.name ? mg.scores[account.name] : undefined;
+      return (
+        <div className="box stack">
+          <div className="row justify-between flex-wrap">
+            <h2 style={{ margin: 0 }}>
+              {isInd ? `Điểm bài nộp của nhóm · ${grpTotal}/100` : `Tổng điểm · ${grpTotal}/100`}
+            </h2>
+            {myPersonal !== undefined && (
+              <Badge tone="brand">Điểm cá nhân của bạn: {myPersonal}/100</Badge>
+            )}
+          </div>
+          {isInd && myPersonal !== undefined && (
+            <p className="muted">
+              Hệ số đóng góp áp dụng:{" "}
+              <strong>{(mg.factors?.[account.name] ?? 1).toFixed(2)}×</strong>
+              {mg.note ? ` · ${mg.note}` : ""}
+            </p>
+          )}
+          {role === 1 && isInd && (
+            <p className="muted">
+              Đang áp dụng điểm cá nhân:{" "}
+              {Object.entries<number>(mg.scores)
+                .map(([n, sc]) => `${n}: ${sc}/100`)
+                .join(" · ")}
+            </p>
+          )}
+          {(g.items || defaultItems()).map((c, i) => (
+            <p key={i}>
+              {c.name} · {g.scores[i]}/{c.weight} — {g.comments[i]}
+            </p>
+          ))}
+          {g.feedback}
+          {[
+            ["strengths", "Điểm mạnh"],
+            ["weaknesses", "Điểm yếu"],
+            ["suggestions", "Đề xuất"],
+          ].map(
+            ([k, t]) =>
+              g[k] && (
+                <p key={k}>
+                  <strong>{t}:</strong> {g[k]}
+                </p>
+              ),
+          )}
+        </div>
+      );
+    };
   if (page === "submit" && !role)
     return (
       <>
@@ -439,9 +480,21 @@ export default function Review({
                       {ok ? "✓" : "✗"} {t}
                     </p>
                   ))}
-                  <label className="row">
-                    <input type="checkbox" checked={agree} onChange={() => setAgree(!agree)} /> Tôi
-                    xác nhận đã đáp ứng các yêu cầu bài tập
+                  <label className={`submit-confirm${agree ? " is-checked" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={agree}
+                      onChange={(e) => setAgree(e.target.checked)}
+                      aria-required="true"
+                    />
+                    <ShieldCheck aria-hidden="true" className="submit-confirm-icon" />
+                    <span className="submit-confirm-copy">
+                      <strong>Tôi xác nhận đã đáp ứng các yêu cầu bài tập</strong>
+                      <small>Kiểm tra checklist phía trên trước khi xác nhận gửi bài.</small>
+                    </span>
+                    <span className="submit-confirm-state">
+                      {agree ? "Đã xác nhận" : "Bắt buộc"}
+                    </span>
                   </label>
                 </div>
               </>
@@ -871,6 +924,15 @@ export default function Review({
               <textarea value={grade[k] || ""} onChange={(e) => patch({ [k]: e.target.value })} />
             </label>
           ))}
+          {gradingGroupObj && (
+            <InstructorContributionPanel
+              group={gradingGroupObj}
+              demoRealName={demoRealName}
+              groupScore={score(grade)}
+              value={grade.memberGrading}
+              onChange={(memberGrading) => patch({ memberGrading })}
+            />
+          )}
           {summary(grade)}
           <div className="row flex-wrap">
             {["Lưu nháp", "Chia sẻ phản hồi riêng", "Công bố điểm"].map((t, i) => (
@@ -917,11 +979,24 @@ export default function Review({
             >
               <p>
                 {dialog === "Công bố điểm"
-                  ? `Chia sẻ ${score(grade)}/100 và nhận xét với ${data.unitName || "nhóm"}?`
+                  ? grade.memberGrading?.mode === "individual"
+                    ? `Công bố điểm nhóm ${score(grade)}/100 kèm điểm cá nhân cho từng thành viên của ${data.unitName || "nhóm"}?`
+                    : `Chia sẻ ${score(grade)}/100 (đồng điểm cho cả nhóm) và nhận xét với ${data.unitName || "nhóm"}?`
                   : dialog === "Lưu nháp"
                     ? "Chỉ giảng viên xem được bản nháp. Trạng thái sẽ giữ ở Đang chấm."
                     : `Chỉ gửi phản hồi (kèm điểm mạnh, điểm yếu, đề xuất nếu có) cho ${data.unitName || "nhóm"}, không công bố điểm.`}
               </p>
+              {dialog === "Công bố điểm" && grade.memberGrading?.mode === "individual" && (
+                <div className="box">
+                  {computeContributionRows(gradingGroupObj, demoRealName, score(grade)).map((r) => (
+                    <p key={r.name}>
+                      <strong>{r.name}:</strong>{" "}
+                      {grade.memberGrading.scores?.[r.name] ?? r.suggested}/100 (hệ số{" "}
+                      {r.factor.toFixed(2)}×)
+                    </p>
+                  ))}
+                </div>
+              )}
               {dialog === "Công bố điểm" && score(grade) === 0 && (
                 <p className="amber" role="alert">
                   Cảnh báo: tổng điểm đang là 0/100. Hãy kiểm tra lại trước khi xác nhận công bố.
@@ -953,6 +1028,7 @@ export default function Review({
                             status: "PUBLISHED",
                             total: score(grade),
                             scores: grade.scores,
+                            memberGrading: grade.memberGrading,
                             actor: actorName,
                             at: new Date().toISOString(),
                             reason: isCorrection ? correctionReason.trim() : "Công bố lần đầu",

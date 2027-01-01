@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Star } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, MessageSquareWarning, Star, X } from "lucide-react";
+import { Badge, Modal } from "@/components/ui";
 
 const CRITERIA = [
   ["contrib", "Đóng góp"],
@@ -19,6 +20,29 @@ const AVATAR_COLORS = ["#2246cf", "#0a7c72", "#0f7a44", "#8a5a00", "#c23b5a", "#
 // TODO(BE): Replace DEFAULT_PEER_AVG with real backend peer review aggregation.
 const DEFAULT_PEER_AVG = { contrib: 4.4, punctual: 4.0, collab: 4.4, skill: 4.4 };
 
+export type PeerReviewStatus = "pending" | "accepted" | "disputed" | "rejected_appeal";
+
+export type PeerReviewEntry = {
+  scores: Record<string, number>;
+  tags: string[];
+  note: string;
+  by?: string;
+  byId?: string;
+  at: string;
+  status?: PeerReviewStatus;
+  memberReason?: string;
+  memberAt?: string;
+  leaderReply?: string;
+  leaderReplyAt?: string;
+};
+
+const STATUS_META: Record<PeerReviewStatus, { label: string; tone: string }> = {
+  pending: { label: "Chờ thành viên xác nhận", tone: "blue" },
+  accepted: { label: "Đã chấp nhận", tone: "green" },
+  disputed: { label: "Từ chối — cần xem lại", tone: "red" },
+  rejected_appeal: { label: "Giữ nguyên đánh giá", tone: "amber" },
+};
+
 function initials(name: string) {
   return name
     .trim()
@@ -34,6 +58,26 @@ function shortName(name: string) {
   return parts[parts.length - 1] || name;
 }
 
+// Read leader-scoped reviews directly (compatible with legacy nested savedReviews[reviewerId][target]).
+export function leaderReviewsOf(savedReviews: Record<string, any> | undefined, leaderName: string): Record<string, PeerReviewEntry> {
+  if (!savedReviews || typeof savedReviews !== "object") return {};
+  const vals = Object.values(savedReviews);
+  const looksNested = vals.some((v: any) => v && typeof v === "object" && !v.scores);
+  if (!looksNested) return savedReviews as Record<string, PeerReviewEntry>;
+  const merged: Record<string, PeerReviewEntry> = {};
+  Object.values<any>(savedReviews).forEach((bucket) => {
+    if (!bucket || typeof bucket !== "object") return;
+    Object.entries<any>(bucket).forEach(([target, rev]) => {
+      if (rev && typeof rev === "object" && rev.scores) {
+        if (!merged[target] || rev.by === leaderName || (rev.at || "") >= (merged[target].at || "")) {
+          merged[target] = rev;
+        }
+      }
+    });
+  });
+  return merged;
+}
+
 function RadarChart({
   peerAvg,
   selfRating,
@@ -44,7 +88,6 @@ function RadarChart({
   const cx = 140,
     cy = 128,
     maxR = 80;
-  // Axes: top, right, bottom, left
   const angles = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
   const point = (i: number, value: number) => {
     const r = (Math.max(0, Math.min(5, value)) / 5) * maxR;
@@ -114,7 +157,7 @@ function RadarChart({
       <div className="peerLegend">
         <span>
           <i style={{ background: "#2f4be0" }} />
-          Bạn bè đánh giá
+          Đánh giá trưởng nhóm
         </span>
         <span>
           <i style={{ background: "#b56c00" }} />
@@ -130,6 +173,8 @@ export default function PeerReview({
   me,
   reviewerKey = "@me",
   savedReviews = {},
+  focusTarget = null,
+  onClearFocus,
   onSave,
   notify,
 }: {
@@ -137,86 +182,312 @@ export default function PeerReview({
   me: string;
   reviewerKey?: string;
   savedReviews?: Record<string, any>;
-  onSave: (
-    targetKey: string,
-    review: { scores: Record<string, number>; tags: string[]; note: string; at: string },
-  ) => void;
+  focusTarget?: { groupId: string; target: string; nonce: number } | null;
+  onClearFocus?: () => void;
+  onSave: (targetKey: string, review: PeerReviewEntry) => void;
   notify: (msg: string) => void;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const label = (n: string) => (n === "@me" ? me : n);
   const storeKey = (n: string) => (n === "@me" ? me : n);
   const members: string[] = group.members || [];
-  const isNested = (obj: any) =>
-    obj &&
-    typeof obj === "object" &&
-    Object.values(obj).some((v: any) => v && typeof v === "object" && !v.scores);
-  const myReviews: Record<string, any> = isNested(savedReviews)
-    ? savedReviews[reviewerKey] || {}
-    : {};
+  const leaderName = label(group.leader || "");
+  const isLeader = group.leader === "@me" || leaderName === me;
+  const reviews = leaderReviewsOf(savedReviews, leaderName);
   const selfMember = members.find((m) => label(m) === me) || "@me";
+
   const [selected, setSelected] = useState<string>(selfMember);
   const currentTarget = members.includes(selected) ? selected : selfMember;
   const currentStoreKey = storeKey(currentTarget);
-  const existing = myReviews[currentStoreKey] || myReviews[currentTarget];
+  const existing = reviews[currentStoreKey] || reviews[currentTarget];
+  const myReview = reviews[me] || reviews[selfMember];
 
   const [scores, setScores] = useState<Record<string, number>>(existing?.scores || {});
   const [tags, setTags] = useState<string[]>(existing?.tags || []);
   const [note, setNote] = useState<string>(existing?.note || "");
+  const [rejectModal, setRejectModal] = useState<null | "member" | "leader">(null);
+  const [reason, setReason] = useState("");
 
   const pickMember = (key: string) => {
     setSelected(key);
-    const rev = myReviews[storeKey(key)] || myReviews[key];
+    const rev = reviews[storeKey(key)] || reviews[key];
     setScores(rev?.scores || {});
     setTags(rev?.tags || []);
     setNote(rev?.note || "");
   };
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.groupId !== group.id) return;
+    if (isLeader) {
+      const hit = members.find(
+        (m) => label(m) === focusTarget.target || storeKey(m) === focusTarget.target || m === focusTarget.target,
+      );
+      if (hit) pickMember(hit);
+    }
+    rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    onClearFocus?.();
+  }, [focusTarget?.nonce]);
 
   const toggleTag = (tag: string) => {
     setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   };
 
   const filled = CRITERIA.every(([k]) => (scores[k] || 0) >= 1);
-  const submit = () => {
-    if (!filled) return;
-    onSave(currentStoreKey, { scores, tags, note: note.trim(), at: new Date().toISOString() });
+  const isSelfTarget = currentTarget === selfMember;
+  const submitLeader = () => {
+    if (!filled || !isLeader) return;
+    const isResend = existing?.status === "disputed";
+    onSave(currentStoreKey, {
+      scores,
+      tags,
+      note: note.trim(),
+      by: me,
+      byId: reviewerKey,
+      at: new Date().toISOString(),
+      status: isSelfTarget ? "accepted" : "pending",
+      memberReason: undefined,
+      memberAt: undefined,
+      leaderReply: undefined,
+      leaderReplyAt: undefined,
+    });
     notify(
-      currentTarget === selfMember
+      isSelfTarget
         ? "Đã lưu tự đánh giá của bạn"
-        : `Đã lưu đánh giá cho ${label(currentTarget)}`,
+        : isResend
+          ? `Đã sửa và gửi lại đánh giá cho ${label(currentTarget)}`
+          : `Đã gửi đánh giá cho ${label(currentTarget)} (chờ xác nhận)`,
     );
   };
 
-  const selfRating = (myReviews[me] || myReviews[selfMember])?.scores;
-  const incoming = isNested(savedReviews)
-    ? Object.entries<any>(savedReviews)
-        .filter(([rKey]) => rKey !== reviewerKey)
-        .map(([, map]) => map?.[me]?.scores || map?.[selfMember]?.scores)
-        .filter(Boolean)
-    : [];
-  const computedPeerAvg = incoming.length
-    ? Object.fromEntries(
-        CRITERIA.map(([k]) => [
-          k,
-          incoming.reduce((s, sc) => s + (Number(sc[k]) || 0), 0) / incoming.length,
-        ]),
-      )
-    : DEFAULT_PEER_AVG;
+  const acceptAsMember = () => {
+    if (!myReview) return;
+    onSave(me, {
+      ...myReview,
+      status: "accepted",
+      memberAt: new Date().toISOString(),
+    });
+    notify("Bạn đã chấp nhận đánh giá của trưởng nhóm");
+  };
+
+  const confirmReject = () => {
+    const clean = reason.trim();
+    if (!clean) return;
+    if (rejectModal === "member" && myReview) {
+      onSave(me, {
+        ...myReview,
+        status: "disputed",
+        memberReason: clean,
+        memberAt: new Date().toISOString(),
+      });
+      notify("Đã gửi phản hồi từ chối kèm lý do cho trưởng nhóm");
+    } else if (rejectModal === "leader" && existing) {
+      onSave(currentStoreKey, {
+        ...existing,
+        status: "rejected_appeal",
+        leaderReply: clean,
+        leaderReplyAt: new Date().toISOString(),
+      });
+      notify(`Đã từ chối yêu cầu sửa đánh giá của ${label(currentTarget)}`);
+    }
+    setReason("");
+    setRejectModal(null);
+  };
+
+  const peerAvg = myReview?.scores || DEFAULT_PEER_AVG;
+  const selfRating = isLeader ? (reviews[me] || reviews[selfMember])?.scores : undefined;
+
+  // Member (non-leader) read-only view with Accept / Reject
+  if (!isLeader) {
+    const st: PeerReviewStatus = myReview?.status || "pending";
+    const stMeta = STATUS_META[st];
+    return (
+      <div className="peerGrid" ref={rootRef}>
+        <section className="box peerCard">
+          <div className="row justify-between flex-wrap">
+            <div>
+              <h2>Đánh giá của bạn · {group.name || group.id}</h2>
+              <p className="muted">
+                Chỉ trưởng nhóm ({leaderName || "—"}) có quyền đánh giá thành viên và bản thân.
+              </p>
+            </div>
+            {myReview && <Badge tone={stMeta.tone}>{stMeta.label}</Badge>}
+          </div>
+
+          {!myReview ? (
+            <div className="box stack">
+              <strong>Chưa có đánh giá</strong>
+              <p className="muted">
+                Trưởng nhóm ({leaderName}) chưa gửi đánh giá cho bạn. Bạn sẽ nhận thông báo khi có
+                đánh giá mới.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="peerCriteria">
+                {CRITERIA.map(([key, name]) => {
+                  const val = myReview.scores?.[key] || 0;
+                  return (
+                    <div className="peerRow" key={key}>
+                      <strong>{name}</strong>
+                      <div className="peerStars" aria-label={`${name}: ${val} trên 5 sao`}>
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <span
+                            key={star}
+                            className={"peerStar " + (star <= val ? "on" : "")}
+                            aria-hidden="true"
+                          >
+                            <Star size={20} fill={star <= val ? "currentColor" : "none"} />
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {myReview.tags?.length > 0 && (
+                <div className="peerTags">
+                  {myReview.tags.map((tag) => (
+                    <span key={tag} className="peerTag on">
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {myReview.note && (
+                <div className="box">
+                  <small className="muted">Nhận xét từ trưởng nhóm</small>
+                  <p>{myReview.note}</p>
+                </div>
+              )}
+
+              {st === "disputed" && (
+                <div className="notice amber" role="status">
+                  <strong>Bạn đã từ chối đánh giá này</strong>
+                  <p>Lý do: {myReview.memberReason}</p>
+                  <small>Đang chờ trưởng nhóm ({leaderName}) xem xét sửa lại hoặc phản hồi.</small>
+                </div>
+              )}
+
+              {st === "rejected_appeal" && (
+                <div className="notice amber" role="status">
+                  <strong>Trưởng nhóm giữ nguyên đánh giá</strong>
+                  <p>Lý do phản hồi: {myReview.leaderReply}</p>
+                </div>
+              )}
+
+              {st === "accepted" && (
+                <div className="box" style={{ background: "color-mix(in srgb, var(--green) 10%, var(--surface))" }}>
+                  <strong className="green row">
+                    <Check size={16} />
+                    Bạn đã chấp nhận đánh giá này
+                  </strong>
+                </div>
+              )}
+
+              {(st === "pending" || st === "rejected_appeal") && (
+                <div className="row flex-wrap">
+                  <button type="button" className="primary" onClick={acceptAsMember}>
+                    <Check size={15} />
+                    Chấp nhận
+                  </button>
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() => {
+                      setReason("");
+                      setRejectModal("member");
+                    }}
+                  >
+                    <X size={15} />
+                    Từ chối (kèm lý do)
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+
+        <section className="box peerCard">
+          <h2>Góc nhìn về bạn</h2>
+          <RadarChart peerAvg={peerAvg} selfRating={selfRating} />
+          <small className="muted">
+            {myReview
+              ? `Cập nhật từ đánh giá của trưởng nhóm ${leaderName}.`
+              : "Chưa có đánh giá từ trưởng nhóm (biểu đồ đang hiển thị dữ liệu mẫu)."}
+          </small>
+        </section>
+
+        {rejectModal === "member" && (
+          <Modal title="Từ chối đánh giá" close={() => setRejectModal(null)}>
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                confirmReject();
+              }}
+            >
+              <p className="muted">
+                Nêu rõ lý do để trưởng nhóm ({leaderName}) xem xét điều chỉnh hoặc phản hồi lại cho
+                bạn.
+              </p>
+              <label>
+                Lý do từ chối *
+                <textarea
+                  autoFocus
+                  required
+                  rows={4}
+                  placeholder="Ví dụ: Em đã hoàn thành phần API và test đúng hạn…"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              </label>
+              <div className="row justify-end">
+                <button type="button" onClick={() => setRejectModal(null)}>
+                  Hủy
+                </button>
+                <button className="danger" disabled={!reason.trim()}>
+                  Gửi lý do từ chối
+                </button>
+              </div>
+            </form>
+          </Modal>
+        )}
+      </div>
+    );
+  }
+
+  // Leader view: can evaluate all members + self, handle member rejections
+  const existingStatus: PeerReviewStatus | undefined = existing
+    ? isSelfTarget
+      ? "accepted"
+      : existing.status || "pending"
+    : undefined;
 
   return (
-    <div className="peerGrid">
+    <div className="peerGrid" ref={rootRef}>
       <section className="box peerCard">
-        <div>
-          <h2>Đánh giá thành viên {group.name || group.id}</h2>
-          <p className="muted">
-            Bấm sao, không cần gõ. Bạn bè chỉ thấy điểm trung bình, không biết ai chấm.
-          </p>
+        <div className="row justify-between flex-wrap">
+          <div>
+            <h2>Đánh giá thành viên {group.name || group.id}</h2>
+            <p className="muted">
+              Bạn là trưởng nhóm — chỉ trưởng nhóm được đánh giá bản thân và các thành viên.
+            </p>
+          </div>
+          {existingStatus && (
+            <Badge tone={STATUS_META[existingStatus].tone}>
+              {STATUS_META[existingStatus].label}
+            </Badge>
+          )}
         </div>
 
         <div className="peerMembers" role="tablist" aria-label="Chọn thành viên đánh giá">
           {members.map((m, i) => {
             const isMe = m === selfMember;
             const active = currentTarget === m;
-            const done = !!(myReviews[storeKey(m)] || myReviews[m]);
+            const rev = reviews[storeKey(m)] || reviews[m];
+            const disputed = rev?.status === "disputed";
             const displayName = label(m);
             return (
               <button
@@ -226,6 +497,13 @@ export default function PeerReview({
                 aria-selected={active}
                 className={"peerMemberPill " + (active ? "active" : "")}
                 onClick={() => pickMember(m)}
+                title={
+                  disputed
+                    ? "Thành viên đã từ chối đánh giá — bấm để xem lý do"
+                    : rev
+                      ? STATUS_META[rev.status || "pending"].label
+                      : "Chưa đánh giá"
+                }
               >
                 <span
                   className="peerAvatar"
@@ -234,11 +512,55 @@ export default function PeerReview({
                   {initials(displayName)}
                 </span>
                 <span>{isMe ? "Bản thân" : shortName(displayName)}</span>
-                {done && <i className="peerDoneDot" title="Đã đánh giá" />}
+                {rev && (
+                  <i
+                    className="peerDoneDot"
+                    style={{
+                      background: disputed
+                        ? "var(--red)"
+                        : rev.status === "accepted" || isMe
+                          ? "var(--green)"
+                          : "var(--accent)",
+                    }}
+                  />
+                )}
               </button>
             );
           })}
         </div>
+
+        {!isSelfTarget && existing?.status === "disputed" && (
+          <div className="notice amber stack" role="alert">
+            <strong className="row">
+              <MessageSquareWarning size={16} />
+              {label(currentTarget)} đã từ chối đánh giá này
+            </strong>
+            <p>Lý do: {existing.memberReason}</p>
+            <small>
+              Hãy chỉnh điểm phía dưới rồi bấm “Cập nhật & gửi lại”, hoặc từ chối yêu cầu sửa kèm
+              lý do.
+            </small>
+            <div className="row flex-wrap">
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  setReason("");
+                  setRejectModal("leader");
+                }}
+              >
+                Từ chối yêu cầu sửa (kèm lý do)
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!isSelfTarget && existing?.status === "rejected_appeal" && (
+          <div className="box">
+            <small className="muted">Phản hồi từ chối bạn đã gửi</small>
+            <p>{existing.leaderReply}</p>
+          </div>
+        )}
 
         <div className="peerCriteria">
           {CRITERIA.map(([key, name]) => {
@@ -286,22 +608,69 @@ export default function PeerReview({
           onChange={(e) => setNote(e.target.value)}
         />
 
-        <div>
-          <button type="button" className="peerSubmit" disabled={!filled} onClick={submit}>
-            {!filled ? "Chấm đủ 4 tiêu chí" : existing ? "Cập nhật đánh giá" : "Gửi đánh giá"}
+        <div className="row flex-wrap">
+          <button type="button" className="peerSubmit" disabled={!filled} onClick={submitLeader}>
+            {!filled
+              ? "Chấm đủ 4 tiêu chí"
+              : existing?.status === "disputed"
+                ? "Cập nhật & gửi lại đánh giá"
+                : existing
+                  ? "Cập nhật đánh giá"
+                  : isSelfTarget
+                    ? "Lưu tự đánh giá"
+                    : "Gửi đánh giá cho thành viên"}
           </button>
         </div>
       </section>
 
       <section className="box peerCard">
         <h2>Góc nhìn về bạn</h2>
-        <RadarChart peerAvg={computedPeerAvg} selfRating={selfRating} />
+        <RadarChart peerAvg={peerAvg} selfRating={selfRating} />
         <small className="muted">
-          {incoming.length
-            ? `Trung bình từ ${incoming.length} lượt đánh giá ẩn danh của thành viên trong nhóm.`
-            : "Chưa có thành viên khác đánh giá bạn (đường xanh đang hiển thị dữ liệu mẫu)."}
+          {myReview
+            ? "Đánh giá tự thân của trưởng nhóm đã được lưu."
+            : "Bạn chưa lưu tự đánh giá (biểu đồ đang hiển thị dữ liệu mẫu)."}
         </small>
       </section>
+
+      {rejectModal === "leader" && (
+        <Modal
+          title={`Từ chối yêu cầu sửa · ${label(currentTarget)}`}
+          close={() => setRejectModal(null)}
+        >
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirmReject();
+            }}
+          >
+            <p className="muted">
+              Giải thích lý do giữ nguyên đánh giá hiện tại. {label(currentTarget)} sẽ nhận thông
+              báo kèm lý do này.
+            </p>
+            <label>
+              Lý do từ chối *
+              <textarea
+                autoFocus
+                required
+                rows={4}
+                placeholder="Ví dụ: Đánh giá dựa trên tiến độ đã thống nhất trong sprint 2…"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+            <div className="row justify-end">
+              <button type="button" onClick={() => setRejectModal(null)}>
+                Hủy
+              </button>
+              <button className="danger" disabled={!reason.trim()}>
+                Xác nhận từ chối
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

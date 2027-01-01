@@ -14,18 +14,13 @@ import {
   Server,
   Database,
   Zap,
-  CloudCheck,
   Play,
-  CheckCircle2,
-  MousePointer2,
-  Hand,
   Link2,
   Undo2,
   Redo2,
   Minus,
   Plus,
   Maximize,
-  Search,
   Menu,
   Eye,
   EyeOff,
@@ -36,10 +31,22 @@ import {
   Cloud,
   SlidersHorizontal,
   Compass,
-  GripVertical,
+  FolderClosed,
+  PanelLeftClose,
+  PanelRightClose,
+  Save,
+  Send,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  ClipboardCheck,
+  FlaskConical,
+  LayoutGrid,
+  Maximize2,
 } from "lucide-react";
 import { Logo, IconBtn, Modal, Field, Badge } from "@/components/ui";
 import { Verification } from "@/features/account/AccountPage";
+import { generateOtp, formatOtp, normalizeOtp } from "@/features/classroom/ClassJoinModal";
 import { roles, demos, accountError, verifier,matches } from "@/lib/access";
 import "./public.css";
 const features = [
@@ -89,141 +96,164 @@ function Preview({ go }: { go: (page: string) => void }) {
   return (
     <div className="previewFrame">
       <div className="demoEditor">
-        <div className="demoBar row">
-          <Workflow className="brand" />
-          <strong>Three-Tier Architecture</strong>
-          <Badge tone="brand">v2</Badge>
-          <span className="muted row">
-            <CloudCheck />
-            Đã lưu
-          </span>
-          <div className="grow" />
-          <span className="demoValidate row">
-            <CheckCircle2 />
-            Kiểm tra
-          </span>
-          <a
-            className="primary row"
-            href="/login"
-            onClick={(e) => {
-              e.preventDefault();
-              go("login");
-            }}
-          >
-            <Play fill="currentColor" />
-            Chạy mô phỏng
-          </a>
-        </div>
-        <div className="demoLayout">
-          <div className="demoSide">
-            <h3>Thành phần</h3>
-            <div className="demoSearch row">
-              <Search />
-              Tìm thành phần…
+        <div className="demoBar">
+          <div className="demoBarProject">
+            <span className="demoBarIcon"><PanelLeftClose /></span>
+            <FolderClosed />
+            <div className="demoBarTitle">
+              <strong>Three-Tier Architecture</strong>
+              <small>Nhóm của tôi · SE1845 <Badge tone="brand">v2</Badge></small>
             </div>
-            {[
-              [0, 5],
-              [1, 2],
-              [3, 4],
-            ].map((list, j) => (
-              <div key={j}>
-                <small>{["Máy khách", "Ứng dụng", "Dữ liệu"][j]}</small>
-                {list.map((k) => (
-                  <div key={k} className="row">
-                    {tile(k)}
-                    {components[k][0]}
-                    <GripVertical />
-                  </div>
+          </div>
+          <div className="demoBarActions">
+            <button className="demoIconBtn" aria-label="Lưu thiết kế">
+              <Save />
+            </button>
+            <a
+              className="demoRunBtn row"
+              href="/login"
+              onClick={(e) => {
+                e.preventDefault();
+                go("login");
+              }}
+            >
+              <Play fill="currentColor" />
+              Chạy mô phỏng
+            </a>
+            <button className="demoSubmitBtn">
+              <Send /> Nộp bài
+            </button>
+            <span className="demoBarIcon"><PanelRightClose /></span>
+          </div>
+        </div>
+        <div className="demoWorkspace">
+          <aside className="demoProjectTree">
+            <div className="demoTreeHeading"><FolderClosed /> <strong>Dự án</strong></div>
+            <button className="demoFolder active"><ChevronDown /> <FolderClosed /> <span>Three-Tier Architecture</span></button>
+            <div className="demoTreeChildren">
+              <button className="demoTreeItem active"><ChevronDown /> <FolderClosed /> <span>Sơ đồ</span><small>3</small></button>
+              <div className="demoTreeLeaves">
+                <button className="selected"><Workflow /> Thiết kế chính</button>
+                <button><Workflow /> Luồng dự phòng</button>
+                <button><Workflow /> Cache phân tầng</button>
+              </div>
+              <button className="demoTreeItem"><ChevronRight /> <FolderClosed /> <span>Báo cáo</span></button>
+              <button className="demoTreeItem"><ChevronRight /> <FolderClosed /> <span>Lần chạy</span><small>4</small></button>
+              <button className="demoTreeItem"><ChevronRight /> <FolderClosed /> <span>Bài đã nộp</span><small>1</small></button>
+            </div>
+          </aside>
+          <div className="demoCenter">
+            <div className="demoCanvas">
+              <div className="demoDock" aria-label="Thành phần kiến trúc">
+                {components.slice(0, 6).map(([name], k) => (
+                  <button key={name} title={name}>{tile(k)}</button>
                 ))}
               </div>
-            ))}
-          </div>
-          <div className="demoCanvas">
-            <div className="demoTools row">
-              <MousePointer2 />
-              <Hand />
-              <Link2 />
-              <span className="sep" />
-              <Undo2 />
-              <Redo2 />
-            </div>
-            <svg
-              className="demoLines"
-              viewBox="0 0 700 400"
-              preserveAspectRatio="none"
-              fill="none"
-              stroke="var(--edge)"
-              strokeWidth="1.6"
-            >
-              <defs>
-                <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-                  <path d="M0 0L7 3.5L0 7Z" fill="var(--edge)" stroke="none" />
-                </marker>
-              </defs>
-              {[
-                "M137 196H201",
-                "M309 196H373",
-                "M481 196H505Q518 196 518 183V121Q518 108 531 108H554",
-                "M481 196H505Q518 196 518 209V271Q518 284 531 284H554",
-              ].map((d) => (
-                <path key={d} d={d} markerEnd="url(#tip)" />
-              ))}
-            </svg>
-            {components.slice(0, 5).map(([name], k) => (
-              <button
-                key={name}
-                aria-pressed={selected === k}
-                style={{
-                  left: [12, 36.5, 61, 87, 87][k] + "%",
-                  top: [49, 49, 49, 27, 71][k] + "%",
-                }}
-                className="demoNode"
-                onClick={() => S(k)}
+              <div className="demoTools">
+                <Undo2 />
+                <Redo2 />
+                <span className="sep" />
+                <Link2 />
+                <LayoutGrid />
+                <span className="sep" />
+                <Minus />
+                <Plus />
+                <Maximize />
+                <Maximize2 />
+              </div>
+              <svg
+                className="demoLines"
+                viewBox="0 0 700 400"
+                preserveAspectRatio="none"
+                fill="none"
+                stroke="var(--edge)"
+                strokeWidth="1.6"
               >
-                {tile(k)}
-                {name}
-                <i />
-              </button>
-            ))}
-            <div className="demoZoom row">
-              <Minus />
-              100%
-              <Plus />
-              <span className="sep" />
-              <Maximize />
+                <defs>
+                  <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                    <path d="M0 0L7 3.5L0 7Z" fill="var(--edge)" stroke="none" />
+                  </marker>
+                </defs>
+                {[
+                  "M173 196H240",
+                  "M348 196H415",
+                  "M523 196H535Q548 196 548 183V121Q548 108 561 108H576",
+                  "M523 196H535Q548 196 548 209V271Q548 284 561 284H576",
+                ].map((d) => (
+                  <path key={d} d={d} markerEnd="url(#tip)" />
+                ))}
+              </svg>
+              {components.slice(0, 5).map(([name], k) => (
+                <button
+                  key={name}
+                  aria-pressed={selected === k}
+                  style={{
+                    left: [17, 42, 67, 90, 90][k] + "%",
+                    top: [49, 49, 49, 27, 71][k] + "%",
+                  }}
+                  className="demoNode"
+                  onClick={() => S(k)}
+                >
+                  <span className="demoNodeHead">
+                    {tile(k)}
+                    <span><strong>{name}</strong><small>{k === 0 ? "Điểm bắt đầu" : "3 máy · 200 req/s"}</small></span>
+                  </span>
+                  {k !== 0 && <span className="demoNodeLoad"><i><b style={{ width: `${[0, 48, 72, 34, 21][k]}%` }} /></i><small>Dự tính {[0, 48, 72, 34, 21][k]}% <em>{[130, 130, 200, 100, 130][k]} req/s</em></small></span>}
+                </button>
+              ))}
+              <div className="demoTraffic">
+                <strong>Thử lưu lượng</strong>
+                <span className="demoRange"><i /></span>
+                <strong>130 req/s</strong>
+                <span className="demoResource">18/40 TN</span>
+              </div>
+            </div>
+            <div className="demoSheets">
+              <button className="active"><small>1</small> Thiết kế chính</button>
+              <button><small>2</small> Luồng dự phòng</button>
+              <span>+ Sheet mới</span>
             </div>
           </div>
-          <div className="demoProps">
-            <h3 className="row">
-              <SlidersHorizontal />
-              Thuộc tính
-            </h3>
-            <div className="row">
-              {tile(selected)}
-              <strong>{components[selected][0]}</strong>
+          <aside className="demoInspector">
+            <div className="demoInspectorTabs" role="tablist" aria-label="Bảng bên phải">
+              <button className="active" role="tab" aria-selected="true">
+                <SlidersHorizontal /><span>Thuộc tính</span>
+              </button>
+              <button role="tab" aria-selected="false">
+                <ClipboardCheck /><span>Kiểm tra</span>
+              </button>
+              <button role="tab" aria-selected="false">
+                <FlaskConical /><span>Kết quả</span>
+              </button>
+              <button role="tab" aria-selected="false">
+                <FileText /><span>Báo cáo</span>
+              </button>
             </div>
-            {["Tên thành phần", "Công suất", "Số bản sao", "Thời gian xử lý"].map((label, j) => (
-              <div key={j}>
-                {label}
-                <div className="demoInput">
-                  {
-                    [
-                      components[selected][0],
-                      [1000, 500, 200, 100, 300][selected] + " req/s",
-                      selected === 2 ? 3 : 1,
-                      [0, 2, 25, 15, 3][selected] + " ms",
-                    ][j]
-                  }
+            <div className="demoInspectorBody">
+              <div className="demoResourceHead"><strong>Điểm tài nguyên</strong><strong>18 / 40</strong><span><i /></span></div>
+              <div className="demoSelectedNode">
+                {tile(selected)}
+                <div>
+                  <strong>{components[selected][0]}</strong>
+                  <small>
+                    {selected === 0 || selected === 5
+                      ? "Máy khách"
+                      : selected < 3
+                        ? "Ứng dụng"
+                        : "Dữ liệu"}
+                  </small>
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-        <div className="demoFoot row">
-          <CheckCircle2 />
-          Thiết kế hợp lệ
-          <div className="grow" />
-          <span className="muted">5 thành phần · 4 kết nối</span>
+              <p>{selected === 2 ? "Máy chủ xử lý yêu cầu và phân phối tải đến các dịch vụ." : "Thành phần trong kiến trúc hệ thống."}</p>
+              <label>Tên hiển thị<div className="demoInput">{components[selected][0]}</div></label>
+              <div className="demoStepper"><strong>Số replica (máy)</strong><span>− <b>{selected === 2 ? "3" : "1"}</b> +</span></div>
+              {[["Worker mỗi máy (req/s)", "200"], ["Thời gian xử lý TB", "25 ms"], ["Sức chứa hàng đợi", "300"]].map(([label, value], index) => (
+                <label className="demoRangeLabel" key={label}><span>{label}<strong>{value}</strong></span><i><b style={{ width: ["58%", "32%", "44%"][index] }} /></i></label>
+              ))}
+              <div className="demoEstimate"><small>Ước tính lý thuyết (Erlang C)</small><div><span>Đến<strong>200/s</strong></span><span>Tải ρ<strong>72%</strong></span><span>Phải chờ<strong>25 ms</strong></span></div>
+              </div>
+            </div>
+          </aside>
         </div>
       </div>
     </div>
@@ -251,7 +281,7 @@ function Circuit({ right = false }) {
     </div>
   );
 }
-export default function Public({ page, go, accounts, policy,failed, signIn, register, dark, theme, account }) {
+export default function Public({ page, go, accounts, policy, failed, signIn, register, resetPassword, dark, theme, account }: any) {
   const [popup, P] = useState(""),
     [menu, U] = useState(false),
     home = page === "landing";
@@ -394,7 +424,7 @@ export default function Public({ page, go, accounts, policy,failed, signIn, regi
           </section>
         </main>
       ) : (
-        <Auth {...{ page, go, accounts, policy,failed, signIn, register, P }} />
+        <Auth {...{ page, go, accounts, policy, failed, signIn, register, resetPassword, P }} />
       )}
       <footer className="bound row">
         <Logo />
@@ -429,7 +459,7 @@ export default function Public({ page, go, accounts, policy,failed, signIn, regi
     </div>
   );
 }
-function Auth({ page, go, accounts, policy,failed, signIn, register, P }) {
+function Auth({ page, go, accounts, policy, failed, signIn, register, resetPassword, P }) {
   const login = page === "login",
     reset = page === "reset",
     signup = page === "register";
@@ -444,24 +474,109 @@ function Auth({ page, go, accounts, policy,failed, signIn, register, P }) {
     [show, H] = useState(false),
     [error, F] = useState(""),
     [busy, B] = useState(false),
-    [sent, S] = useState(false);
+    [resetStep, setResetStep] = useState<"email" | "otp" | "password" | "done">("email"),
+    [otpInput, setOtpInput] = useState(""),
+    [otpMeta, setOtpMeta] = useState<{ email: string; otp: string; expiresAt: number; attempts: number } | null>(null),
+    [tick, setTick] = useState(0);
   const timer = useRef<number>(0);
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!reset || resetStep !== "otp" || !otpMeta) return;
+    const iv = window.setInterval(() => setTick((t) => t + 1), 1000);
+    return () => clearInterval(iv);
+  }, [reset, resetStep, otpMeta]);
+  void tick;
+  const otpLeftSec = otpMeta ? Math.max(0, Math.ceil((otpMeta.expiresAt - Date.now()) / 1000)) : 0;
+  const issueResetOtp = (mail: string) => {
+    const nextOtp = generateOtp();
+    setOtpMeta({ email: mail, otp: nextOtp, expiresAt: Date.now() + 5 * 60000, attempts: 0 });
+    setOtpInput("");
+    setResetStep("otp");
+    F("");
+  };
   async function submit(ev) {
     ev.preventDefault();
     const mail = email.trim().toLowerCase();
     if (busy) return;
-    if (!mail || (!reset && !password) || (signup && (!name.trim() || !confirm)))
+    if (reset) {
+      if (resetStep === "email") {
+        if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(mail))
+          return F("Địa chỉ email không hợp lệ.");
+        const target = accounts.find((a) => a.email?.toLowerCase() === mail && a.status !== "Đã xóa");
+        if (!target) return F("Không tìm thấy tài khoản nào với email này.");
+        if (!target.active) return F("Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.");
+        F("");
+        B(true);
+        timer.current = window.setTimeout(() => {
+          B(false);
+          issueResetOtp(mail);
+        }, 350);
+        return;
+      }
+      if (resetStep === "otp") {
+        if (!otpMeta) return setResetStep("email");
+        if (Date.now() > otpMeta.expiresAt) return F("Mã OTP đã hết hạn. Vui lòng gửi lại mã mới.");
+        if (otpMeta.attempts >= 5) return F("Bạn đã nhập sai quá 5 lần. Vui lòng gửi lại mã OTP mới.");
+        if (normalizeOtp(otpInput) !== otpMeta.otp) {
+          setOtpMeta({ ...otpMeta, attempts: otpMeta.attempts + 1 });
+          return F(`Mã OTP không đúng (còn ${Math.max(0, 4 - otpMeta.attempts)} lần thử).`);
+        }
+        F("");
+        setPassword("");
+        setConfirm("");
+        setResetStep("password");
+        return;
+      }
+      if (resetStep === "password") {
+        if (!otpMeta) return setResetStep("email");
+        if (!password || !confirm) return F("Vui lòng nhập đầy đủ mật khẩu mới.");
+        const issue = accountError([], otpMeta.email, password, true, policy.minLength || 8);
+        if (issue) return F(issue);
+        if (password !== confirm) return F("Mật khẩu xác nhận không khớp.");
+        F("");
+        B(true);
+        const hashed = await verifier(password);
+        timer.current = window.setTimeout(() => {
+          B(false);
+          localStorage.removeItem("architrial.attempts." + otpMeta.email);
+          resetPassword?.(otpMeta.email, hashed);
+          setResetStep("done");
+        }, 350);
+        return;
+      }
+      return;
+    }
+    if (!mail || !password || (signup && (!name.trim() || !confirm)))
       return F("Vui lòng điền đầy đủ các trường bắt buộc.");
-    if (reset && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return F("Địa chỉ email không hợp lệ.");
-    const user=accounts.find(a=>a.email===mail);
-    if(signup&&!policy.registration)return F('Hệ thống đang tắt đăng ký.');
-    if(!reset&&policy.maintenance&&user?.role!==2)return F(policy.message);
-    if(signup&&id.trim()&&accounts.some(a=>a.studentId?.toLowerCase()===id.trim().toLowerCase()))return F('Mã sinh viên đã tồn tại.');
-    const key='architrial.attempts.'+mail;let attempts=[0,0];try{const p=JSON.parse(localStorage.getItem(key)||'[0,0]');if(Array.isArray(p)&&p.length>=2)attempts=p}catch{}
-    if(!signup&&!reset&&policy.lock&&attempts[0]>=policy.attempts&&Date.now()-attempts[1]<300000)return F('Tạm khóa đăng nhập trong 5 phút.');
-    const issue=reset?'':signup?accountError(accounts,mail,password,true,policy.minLength):!(await matches(user,password))?'Email hoặc mật khẩu không đúng.':!user.active?'Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.':'';
-    if(!reset&&!signup){if(issue){failed(user);localStorage.setItem(key,JSON.stringify([Date.now()-attempts[1]<300000?attempts[0]+1:1,Date.now()]))}else localStorage.removeItem(key)}
+    const user = accounts.find((a) => a.email?.toLowerCase() === mail);
+    if (signup && !policy.registration) return F("Hệ thống đang tắt đăng ký.");
+    if (policy.maintenance && user?.role !== 2) return F(policy.message);
+    if (signup && id.trim() && accounts.some((a) => a.studentId?.toLowerCase() === id.trim().toLowerCase()))
+      return F("Mã sinh viên đã tồn tại.");
+    const key = "architrial.attempts." + mail;
+    let attempts = [0, 0];
+    try {
+      const p = JSON.parse(localStorage.getItem(key) || "[0,0]");
+      if (Array.isArray(p) && p.length >= 2) attempts = p;
+    } catch {}
+    if (!signup && policy.lock && attempts[0] >= policy.attempts && Date.now() - attempts[1] < 300000)
+      return F("Tạm khóa đăng nhập trong 5 phút.");
+    const issue = signup
+      ? accountError(accounts, mail, password, true, policy.minLength)
+      : !(await matches(user, password))
+        ? "Email hoặc mật khẩu không đúng."
+        : !user.active
+          ? "Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên."
+          : "";
+    if (!signup) {
+      if (issue) {
+        failed(user);
+        localStorage.setItem(
+          key,
+          JSON.stringify([Date.now() - attempts[1] < 300000 ? attempts[0] + 1 : 1, Date.now()]),
+        );
+      } else localStorage.removeItem(key);
+    }
     if (issue) return F(issue);
     if (signup && password !== confirm) return F("Mật khẩu xác nhận không khớp.");
     if (signup && !terms) return F("Vui lòng đồng ý với điều khoản sử dụng.");
@@ -469,21 +584,19 @@ function Auth({ page, go, accounts, policy,failed, signIn, register, P }) {
     B(true);
     timer.current = window.setTimeout(async () => {
       B(false);
-      if (reset) {
-        S(true);
-        return;
-      }
       if (signup) {
-        register({ name: name.trim(), email: mail, studentId: id.trim(), password:await verifier(password) });
+        register({ name: name.trim(), email: mail, studentId: id.trim(), password: await verifier(password) });
         return;
       }
       if (remember) localStorage.setItem("architrial.demo.email", mail);
       else localStorage.removeItem("architrial.demo.email");
-      const user = accounts.find((a) => a.email === mail);
-      if (policy.twoFactor||user.prefs?.twoFactor) setChallenge(true);
-      else signIn(user);
+      const targetUser = accounts.find((a) => a.email?.toLowerCase() === mail);
+      if (policy.twoFactor || targetUser.prefs?.twoFactor) setChallenge(true);
+      else signIn(targetUser);
     }, 450);
   }
+  const setPassword = W;
+  const setConfirm = C;
   return (
     <main className="auth">
       {challenge && (
@@ -491,28 +604,129 @@ function Auth({ page, go, accounts, policy,failed, signIn, register, P }) {
           title="Xác thực hai bước"
           description="Nhập mã xác minh để hoàn tất đăng nhập."
           close={() => setChallenge(false)}
-          confirm={() => signIn(accounts.find((a) => a.email === email.trim().toLowerCase()))}
+          confirm={() => signIn(accounts.find((a) => a.email?.toLowerCase() === email.trim().toLowerCase()))}
         />
       )}
       <div className={login ? "authPair" : "authSingle"}>
         <form noValidate onSubmit={submit} className="stack" onChange={() => F("")}>
-          <h1>{login ? "Đăng nhập" : reset ? "Quên mật khẩu?" : "Tạo tài khoản"}</h1>
+          <h1>
+            {login
+              ? "Đăng nhập"
+              : reset
+                ? resetStep === "otp"
+                  ? "Nhập mã OTP"
+                  : resetStep === "password"
+                    ? "Đặt mật khẩu mới"
+                    : resetStep === "done"
+                      ? "Đổi mật khẩu thành công"
+                      : "Quên mật khẩu?"
+                : "Tạo tài khoản"}
+          </h1>
           <p>
             {login
               ? "Chào mừng bạn trở lại ArchiTrial."
               : reset
-                ? "Nhập email đã đăng ký để nhận liên kết đặt lại mật khẩu."
+                ? resetStep === "email"
+                  ? "Nhập email đã đăng ký để nhận mã OTP 6 số xác thực."
+                  : resetStep === "otp"
+                    ? `Nhập mã OTP 6 số đã gửi tới ${otpMeta?.email || email}.`
+                    : resetStep === "password"
+                      ? `Tạo mật khẩu mới cho tài khoản ${otpMeta?.email || email}.`
+                      : "Bạn có thể đăng nhập lại ngay bằng mật khẩu mới."
                 : "Đăng ký dành cho sinh viên. Tài khoản giảng viên và quản trị viên do quản trị viên cấp."}
           </p>
-          {sent ? (
-            <div role="status" className="box">
-              <Badge>Đã mô phỏng gửi liên kết</Badge>
-              <p>Bản mẫu không gửi email thực. Bạn có thể đăng nhập bằng tài khoản mẫu.</p>
+          {reset && resetStep === "done" ? (
+            <div role="status" className="box stack">
+              <Badge tone="green">Hoàn tất</Badge>
+              <p>Mật khẩu đã được cập nhật. Các lần nhập sai trước đó cũng đã được xóa.</p>
+              <button type="button" className="primary" onClick={() => go("login")}>
+                Đăng nhập ngay
+              </button>
             </div>
           ) : (
             <>
               <fieldset disabled={busy} className="stack">
                 <small>Bản thử nghiệm · Không sử dụng thông tin thật.</small>
+                {reset && resetStep === "otp" && otpMeta && (
+                  <>
+                    {/* TODO(BE): Remove mock OTP preview card once real email/SMTP OTP API exists. */}
+                    <div role="status" className="box stack" style={{ background: "var(--tint)" }}>
+                      <div className="row justify-between flex-wrap">
+                        <Badge tone="blue">Hộp thư mô phỏng</Badge>
+                        <small className={otpLeftSec ? "muted" : "red"}>
+                          {otpLeftSec
+                            ? `Còn ${String(Math.floor(otpLeftSec / 60)).padStart(2, "0")}:${String(otpLeftSec % 60).padStart(2, "0")}`
+                            : "Đã hết hạn"}
+                        </small>
+                      </div>
+                      <small>
+                        Mã OTP đặt lại mật khẩu gửi tới <strong>{otpMeta.email}</strong>:{" "}
+                        <strong style={{ fontSize: 16, letterSpacing: "0.1em", color: "var(--accent)" }}>
+                          {formatOtp(otpMeta.otp)}
+                        </strong>
+                      </small>
+                    </div>
+                    <Field
+                      label="Mã OTP 6 số"
+                      placeholder="VD: 482 915"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      required
+                      value={otpInput}
+                      onChange={(e) => setOtpInput(e.target.value)}
+                    />
+                    <div className="row justify-between flex-wrap">
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => {
+                          setResetStep("email");
+                          F("");
+                        }}
+                      >
+                        Đổi email
+                      </button>
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => issueResetOtp(otpMeta.email)}
+                      >
+                        Gửi lại mã OTP
+                      </button>
+                    </div>
+                  </>
+                )}
+                {reset && resetStep === "password" && (
+                  <>
+                    <div className="relative password">
+                      <Field
+                        label="Mật khẩu mới"
+                        placeholder="Nhập mật khẩu mới"
+                        type={show ? "text" : "password"}
+                        autoComplete="new-password"
+                        required
+                        value={password}
+                        onChange={(e) => W(e.target.value)}
+                      />
+                      <IconBtn
+                        icon={show ? EyeOff : Eye}
+                        label={show ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                        onClick={() => H(!show)}
+                      />
+                    </div>
+                    <small>
+                      Ít nhất {policy.minLength || 8} ký tự, gồm chữ hoa, chữ thường và số.
+                    </small>
+                    <Field
+                      label="Xác nhận mật khẩu mới"
+                      type={show ? "text" : "password"}
+                      autoComplete="new-password"
+                      required
+                      value={confirm}
+                      onChange={(e) => C(e.target.value)}
+                    />
+                  </>
+                )}
                 {signup && (
                   <Field
                     label="Họ và tên"
@@ -521,15 +735,17 @@ function Auth({ page, go, accounts, policy,failed, signIn, register, P }) {
                     onChange={(e) => N(e.target.value)}
                   />
                 )}
-                <Field
-                  label="Email"
-                  placeholder="ban@example.com"
-                  type="email"
-                  autoComplete="username"
-                  required
-                  value={email}
-                  onChange={(e) => E(e.target.value)}
-                />
+                {(!reset || resetStep === "email") && (
+                  <Field
+                    label="Email"
+                    placeholder="ban@example.com"
+                    type="email"
+                    autoComplete="username"
+                    required
+                    value={email}
+                    onChange={(e) => E(e.target.value)}
+                  />
+                )}
                 {signup && (
                   <Field
                     label="Mã sinh viên (không bắt buộc)"
@@ -571,7 +787,9 @@ function Auth({ page, go, accounts, policy,failed, signIn, register, P }) {
                       </div>
                     ) : (
                       <>
-                        <small>Ít nhất 8 ký tự, gồm chữ hoa, chữ thường và số.</small>
+                        <small>
+                          Ít nhất {policy.minLength || 8} ký tự, gồm chữ hoa, chữ thường và số.
+                        </small>
                         <Field
                           label="Xác nhận mật khẩu"
                           type={show ? "text" : "password"}
@@ -615,8 +833,12 @@ function Auth({ page, go, accounts, policy,failed, signIn, register, P }) {
                   "Đăng nhập"
                 ) : signup ? (
                   "Tạo tài khoản"
+                ) : resetStep === "email" ? (
+                  "Gửi mã OTP"
+                ) : resetStep === "otp" ? (
+                  "Xác nhận OTP"
                 ) : (
-                  "Gửi liên kết"
+                  "Đổi mật khẩu"
                 )}
               </button>
             </>

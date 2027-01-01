@@ -1,8 +1,9 @@
 import { Announcements } from "@/features/classroom/Extras";
+import ClassOverview from "@/features/classroom/ClassOverview";
 import { roster } from "./Students";
 import { useEffect, useState } from "react";
-import { QrCode } from "lucide-react";
-import { Grid, EditorForm, Confirm, Detail, Flag, Choices } from "@/components/DataGrid";
+import { QrCode, UsersRound, BookOpen, ClipboardList, ArrowLeft } from "lucide-react";
+import { Grid, EditorForm, Confirm, Flag, Choices } from "@/components/DataGrid";
 import "@/features/admin/admin.css";
 import { taskView } from "@/features/classroom/records";
 import { statusOf } from "@/features/classroom/SubmissionFlow";
@@ -48,6 +49,8 @@ export default function Classes({
   notify,
   can,
   account,
+  go,
+  setTaskDetail,
   onRenameClassCode,
   openedClass = "",
   setOpenedClass,
@@ -207,36 +210,34 @@ export default function Classes({
         (!item.enrollOtpExpiresAt || new Date(item.enrollOtpExpiresAt).getTime() > Date.now()) &&
         (!item.enrollOtpMax || (item.enrollOtpUsed || 0) < item.enrollOtpMax);
       return (
-        <div className="stack">
-          <Detail
-            rows={[
-              ["Mô tả", item.desc],
-              ["Giảng viên", item.ownerName || account.name],
-              ["Học kỳ", item.semester + " " + item.year],
-              ["Khoa", item.department],
-              ["Sĩ số", item.students + "/" + item.max],
-              ["Thời gian", item.start + " đến " + item.end],
-              ["Mã ghi danh cố định", item.enrollCode],
-              ["Hạn mã cố định", item.enrollExpires || "Không giới hạn"],
-              ["Lượt dùng mã cố định", `${item.enrollUsed || 0}/${item.enrollMax || 50}`],
-              [
-                "Mã OTP / QR hiện tại",
-                item.enrollOtp
-                  ? `${formatOtp(item.enrollOtp)} · ${otpActive ? "Đang hoạt động" : "Hết hạn/hết lượt"} (${item.enrollOtpUsed || 0}/${item.enrollOtpMax || 50})`
-                  : "Chưa tạo",
-              ],
-              ["Ngày tạo", item.created],
-            ]}
-          />
-          {can("class", 3) && (
-            <div className="row flex-wrap">
-              <button onClick={() => setQrOpen(true)}>
-                <QrCode size={15} />
-                {item.enrollOtp ? "Xem / tạo lại mã QR & OTP" : "Tạo mã QR & OTP"}
-              </button>
-            </div>
-          )}
-        </div>
+        <ClassOverview
+          data={data}
+          role={1}
+          classItem={item}
+          classes={classes}
+          update={update}
+          go={go}
+          can={can}
+          joinInfo={{
+            code: item.enrollCode,
+            usage: `${item.enrollUsed || 0}/${item.enrollMax || 50}`,
+            expires: item.enrollExpires || "Không giới hạn",
+            otp: item.enrollOtp
+              ? `${formatOtp(item.enrollOtp)} · ${otpActive ? "Đang hoạt động" : "Hết hạn/hết lượt"} (${item.enrollOtpUsed || 0}/${item.enrollOtpMax || 50})`
+              : "Chưa tạo",
+          }}
+          onOpenTask={(title) => {
+            update({ task: title });
+            setTaskDetail?.(title);
+            go("task");
+          }}
+          quickActions={[
+            { label: "Danh sách sinh viên", Icon: UsersRound, onClick: () => setTab(1) },
+            { label: "Quản lý nhóm", Icon: UsersRound, onClick: () => setTab(2) },
+            { label: "Bài tập của lớp", Icon: BookOpen, onClick: () => setTab(3) },
+            { label: "Bài nộp", Icon: ClipboardList, onClick: () => setTab(4) },
+          ]}
+        />
       );
     }
     if (tab === 5)
@@ -274,7 +275,10 @@ export default function Classes({
       {item ? (
         <>
           <div className="row flex-wrap">
-            <button onClick={() => setSel("")}>Quay lại danh sách</button>
+            <button onClick={() => setSel("")}>
+              <ArrowLeft size={15} />
+              Quay lại danh sách
+            </button>
             {can("class", 3) && (
               <>
                 <button className="primary" onClick={() => setQrOpen(true)}>
